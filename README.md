@@ -1,6 +1,7 @@
 # PChess em rede para MSX2
 
-Xadrez para dois MSX2 (ou melhor) na mesma rede local, ou para dois jogadores no mesmo MSX. São duas
+Xadrez para dois MSX2 (ou melhor) na mesma rede local, ou para dois jogadores no mesmo MSX. A versão de
+MSX-DOS também joga pela internet, inclusive contra o PChess original do MSXPi. São duas
 versões do mesmo jogo, que jogam uma contra a outra:
 
 | Versão | Onde roda | Rede |
@@ -8,7 +9,7 @@ versões do mesmo jogo, que jogam uma contra a outra:
 | `pchess.uf2` | cartucho PicoVerse 2350 | firmware `yamanooto-rede` e o módulo WiFi do cartucho |
 | `PCHESSU.COM` | MSX-DOS 1 ou 2 | UNAPI TCP/IP; feito para o WiFi do SM-X |
 
-*English: a two-player LAN chess game for MSX2, based on Ronivon Costa's PChess for MSXPi. It runs as a
+*English: a two-player LAN chess game (the MSX-DOS version also plays over the internet, through IRC) for MSX2, based on Ronivon Costa's PChess for MSXPi. It runs as a
 PicoVerse 2350 cartridge image or as an MSX-DOS program over TCP/IP UNAPI. The game itself is in English.*
 
 ## Créditos
@@ -21,10 +22,9 @@ são do MSXPi.
 O que mudou em relação ao original:
 
 - ROM de 32 KB para o cartucho, além do programa de MSX-DOS;
-- salas na rede local por UDP, sem servidor, no lugar do MSXPi e do IRC;
+- salas na rede local por UDP, sem servidor; pela internet, só em MSX-DOS, com as salas de IRC do original;
 - rotinas próprias de BIOS e VDP no lugar da biblioteca Fusion-C;
-- sem o adversário do servidor (Stockfish) e sem as partidas por IRC. Por isso não joga contra o
-  `PCHESS.COM` do MSXPi.
+- sem o adversário do servidor (Stockfish) e sem o saguão público do IRC (`#msxpi`).
 
 Também depende do trabalho de:
 
@@ -39,7 +39,7 @@ Também depende do trabalho de:
 ### 1. Baixar
 
 Os arquivos prontos estão em [Releases](https://github.com/djogopatrao/pchess-yamanooto/releases): `pchess.uf2`
-para o cartucho, `pchess.rom` (só a ROM) e um zip com tudo, incluindo o `PCHESSU.COM`.
+para o cartucho, `pchess.rom` (só a ROM), `PCHESSU.COM` para MSX-DOS e um zip com tudo.
 
 <details><summary>Ou compilar</summary>
 
@@ -82,13 +82,16 @@ Outras UNAPI TCP/IP com UDP devem servir, mas não foram ensaiadas.
 
 1. Nos dois MSX, tecle **2** e Return. Eles entram na sala `MSX`, se acham em alguns segundos e a partida
    começa. Para usar outra sala, digite o mesmo nome nos dois.
-2. Setas ou joystick movem o cursor; espaço ou botão escolhe a peça e o destino. Também dá para
+2. Pela internet, só no `PCHESSU.COM`: tecle **3** e o nome da sala, igual nos dois. Entrar leva uns 12
+   segundos. Escolha um nome que ninguém mais usaria: qualquer um com o mesmo nome entra.
+3. Setas ou joystick movem o cursor; espaço ou botão escolhe a peça e o destino. Também dá para
    digitar: `e2e4`, `Nf3`, `O-O`, `a7a8n`.
 
 | Tecla | |
 |---|---|
 | **1** | partida local, dois jogadores no mesmo MSX |
-| **2** | sala na rede; depois de uma partida, revanche |
+| **2** | sala na rede local; depois de uma partida, revanche |
+| **3** | sala pela internet (MSX-DOS); depois de uma partida, revanche |
 | **TAB** | conversa |
 | **ESC** | empate, desistência, virar o tabuleiro; em MSX-DOS, sair |
 
@@ -97,7 +100,10 @@ Outras UNAPI TCP/IP com UDP devem servir, mas não foram ensaiadas.
 | Na tela | O que é |
 |---|---|
 | `WAITING FOR WIFI` | o módulo não está na rede: confira a configuração do WiFi |
-| `CONNECTING...` | o rádio do SM-X está ligando: até 10 s |
+| `CONNECTING...` | o rádio do SM-X está ligando: até 10 s. Pela internet, também a entrada no servidor: até 60 s |
+| `NO CONNECTION TO IRC SERVER` | sem internet, ou o servidor `irc.libera.chat` está fora do ar |
+| `CONNECTION LOST` | a internet caiu: a partida acaba. Entre na sala de novo |
+| `SERVER REQUIRES AN IRC ACCOUNT` | o servidor às vezes exige conta registrada, que o jogo não tem: tente mais tarde |
 | `SEARCHING` | ninguém na sala: confira se o nome é igual e se os dois estão na mesma rede. Alguns roteadores isolam os aparelhos WiFi uns dos outros ("isolamento de AP") |
 | `IS FULL - WAITING` | a sala já tem dois; você entra quando um sair |
 | `OPPONENT NOT RESPONDING` | o outro sumiu; a partida continua se ele voltar à rede. Quem desliga o MSX perde a partida |
@@ -106,7 +112,11 @@ Outras UNAPI TCP/IP com UDP devem servir, mas não foram ensaiadas.
 
 Para testar com um MSX só, o PC pode ser o adversário. Precisa do `gcc` e do código do firmware ao lado:
 
-    python3 adversario.py       # entra na sala MSX e joga sozinho
+    python3 adversario.py                         # rede local, sala MSX: joga sozinho
+    python3 adversario.py --internet --sala NOME  # pela internet (tecla 3 no MSX)
+    python3 adversario.py --internet --eu         # você joga pelo teclado do PC
+
+Com `--eu`, digite os lances (`e2e4`, `Nf3`) ou `/fala oi`, `/empate`, `/desisto`, `/revanche` e `/sair`.
 
 ## Rede (`fonte/sala.c`)
 
@@ -119,7 +129,20 @@ Sala cheia: quem joga pela UNAPI ouve o terceiro e responde. O cartucho só ouve
 cartuchos, um deles, a cada 10 s e com a rede parada, avisa a rede toda e volta ao par (menos de 1 s).
 Por isso o aviso pode levar uns 10 s.
 
-Não conversa com o PChess do MSXPi, que usa IRC: isso depende de TCP no firmware.
+## Internet (`fonte/irc.c`)
+
+Só em MSX-DOS; no cartucho, falta TCP no firmware. Usa o [protocolo de salas do
+MSXPi](https://github.com/costarc/MSXPi/blob/main/documents/PCHESS-IRC.md): o canal `#pchess-<sala>` em
+`irc.libera.chat`, porta 6667. No canal passam só os avisos de quem entra e a conversa de antes da partida; o resto vai
+em mensagem particular ao par. O lance é repetido até o `ACK`.
+
+Joga contra o PChess do MSXPi: o outro usa `ROOM` com a ligação TCP/IP, ou com o servidor MSXPi e
+`PCHESSROOMS=irc`. Quando a conexão dele cai, o servidor MSXPi volta à partida; este jogo e o original em UNAPI, não.
+
+A conexão **não é cifrada**: o servidor e quem estiver no caminho podem ler os lances e a conversa, e
+outros usuários do IRC podem ver o endereço de internet de quem joga.
+
+## MSX-DOS (`fonte/unapi.c`)
 
 Em MSX-DOS, `unapi.c` faz por software o papel das portas do cartucho, e `sala.c` não muda. No primeiro
 uso a BIOS do SM-X reserva 30 bytes abaixo de `HIMEM`, onde fica o MSX-DOS 1; o jogo empresta a ela uma
@@ -129,11 +152,14 @@ uso a BIOS do SM-X reserva 30 bytes abaixo de `HIMEM`, onde fica o MSX-DOS 1; o 
 
 - `simular.py`: jogadores com o código do jogo e o do firmware, ou com a UNAPI, numa rede que perde,
   repete e atrasa.
+- `irc.py`: a sala pela internet, com um servidor IRC simulado. Com `--msxpi`, o adversário é também o código
+  original do MSXPi, que não vem aqui.
 - `openmsx.py`: dois MSX emulados, da sala ao mate, com a ROM ou com o `PCHESSU.COM` e a BIOS UNAPI do
   SM-X. A BIOS e os arquivos do MSX-DOS não vêm aqui; o começo do arquivo diz onde achar.
 - `adversario_teste.py`: o adversário do PC, por UDP de verdade.
 
-Em aparelhos reais, um MSX com o cartucho e um SM-X já se acharam e começaram uma partida.
+Em aparelhos reais, um MSX com o cartucho e um SM-X já se acharam e começaram uma partida na rede local, e o
+`PCHESSU.COM` jogou pela internet contra o PC.
 
 ## Saves de outros jogos
 

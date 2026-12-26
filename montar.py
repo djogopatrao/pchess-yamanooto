@@ -83,8 +83,8 @@ def main() -> None:
         raise SystemExit("SDCC não encontrado: ponha no PATH, na variável SDCC ou em --sdcc")
     with ThreadPoolExecutor() as ex:
         r = ex.submit(compilar, a.sdcc, out, "pchess", "inicio", 0x4000, 0x4000 + ROM, 0xC000)
-        # Em DOS o código não passa de 0x8000, onde começam as variáveis (ver inicio_dos.s).
-        c = ex.submit(compilar, a.sdcc, out, "pchessu", "inicio_dos", 0x100, 0x8000, 0x8000, "-DMSXDOS")
+        # Em DOS as variáveis ficam na página 2 (ver inicio_dos.s), logo depois do código.
+        c = ex.submit(compilar, a.sdcc, out, "pchessu", "inicio_dos", 0x100, 0x8800, 0x8800, "-DMSXDOS")
         rom, com = r.result().ljust(ROM, b"\xFF"), c.result()
     (out / "PCHESSU.COM").write_bytes(com)
     (out / "pchess.rom").write_bytes(rom)

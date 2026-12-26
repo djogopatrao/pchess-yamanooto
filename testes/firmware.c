@@ -16,6 +16,10 @@ static uint32_t tx_fim;
 static int wifi = 5, aberta, radio = 1, mudo, direto;   /* direto: atende a UNAPI, sem o firmware */
 static uint16_t porta_local;
 static uint8_t meu_ip;
+/* Uma conexão TCP: 0 fechada, 4 aberta, 7 o outro lado fechou; tcp_vez conta as abertas. */
+static int tcp, tcp_recusar, dns_falha, tcp_vez;
+static uint8_t tcp_vem[16384], tcp_vai[16384];
+static unsigned tcp_vem_n, tcp_vai_n;
 typedef struct { uint8_t ip_porta[6]; uint16_t porta_local; uint8_t d[256]; uint16_t n; uint32_t t; } pacote_t;
 static pacote_t chegados[64], saidos[64];
 static unsigned chegados_n, saidos_n;
@@ -31,7 +35,7 @@ static void responder(uint8_t f, uint8_t erro, const uint8_t *d, unsigned n)
 }
 static void enviar(const uint8_t *p, uint32_t n)
 {
-    uint8_t f = p[0], r[300];
+    uint8_t f = p[0], r[600];
     tx_fim = agora + n * BYTE_NS / 1000;
     if (f == 'g') { r[0] = (uint8_t)wifi; memcpy(r + 1, "rede", 5); responder(f, 0, r, 6); return; }
     unsigned tam = p[1] * 256u + p[2];
@@ -51,6 +55,56 @@ static void enviar(const uint8_t *p, uint32_t n)
         if (p[0] != 1 || !aberta) { responder(f, 11, 0, 0); return; }
         r[0] = (uint8_t)porta_local; r[1] = (uint8_t)(porta_local >> 8); r[2] = (uint8_t)chegados_n; r[3] = r[4] = 0;
         responder(f, 0, r, 5);
+        return;
+    }
+    if (f == 206)
+    {
+        if (tam < 2 || p[0]) abort();
+        radio = 1;
+        if (dns_falha || wifi != 5) { responder(f, 8, 0, 0); return; }
+        responder(f, 0, (const uint8_t[4]){ 10, 0, 0, 250 }, 4);
+        return;
+    }
+    if (f == 13)
+    {
+        if (tam != 11 || p[10] || (p[6] & p[7]) != 0xFF || p[0] != 10 || p[3] != 250) abort();
+        if (wifi != 5) { responder(f, 2, 0, 0); return; }
+        if (tcp) { responder(f, 9, 0, 0); return; }     /* um lugar só: acusa conexão esquecida */
+        if (tcp_recusar) { r[0] = 0; responder(f, 11, r, 1); return; }
+        tcp = 4; tcp_vem_n = tcp_vai_n = 0; ++tcp_vez;
+        r[0] = 2; responder(f, 0, r, 1);
+        return;
+    }
+    if (f == 14)
+    {
+        if (p[0] && (p[0] != 2 || !tcp)) { responder(f, 11, 0, 0); return; }
+        tcp = 0; responder(f, 0, 0, 0);
+        return;
+    }
+    if (f == 16)
+    {
+        if (p[0] != 2 || !tcp) { responder(f, 11, 0, 0); return; }
+        memset(r, 0, 16); r[1] = tcp_vem_n ? 4 : (uint8_t)tcp; r[2] = (uint8_t)tcp_vem_n; r[3] = (uint8_t)(tcp_vem_n >> 8);
+        responder(f, 0, r, 16);
+        return;
+    }
+    if (f == 17)
+    {
+        if (tcp != 4) { responder(f, tcp ? 12 : 11, 0, 0); return; }
+        if (tcp_vai_n + tam > sizeof tcp_vai) abort();
+        memcpy(tcp_vai + tcp_vai_n, p + 2, tam - 2); tcp_vai_n += tam - 2;
+        responder(f, 0, 0, 0);
+        return;
+    }
+    if (f == 18)
+    {
+        if (!tcp) { responder(f, 11, 0, 0); return; }
+        unsigned k = p[1] + p[2] * 256u;                /* sem dados: tamanho 0 e nenhum erro, como o módulo */
+        if (k > tcp_vem_n) k = tcp_vem_n;
+        if (k > sizeof r - 2) k = sizeof r - 2;
+        r[0] = r[1] = 0; memcpy(r + 2, tcp_vem, k);
+        memmove(tcp_vem, tcp_vem + k, tcp_vem_n -= k);
+        responder(f, 0, r, k ? k + 2 : 0);
         return;
     }
     if (f == 8)
@@ -118,6 +172,16 @@ EXPORTA int fw_pedir(const uint8_t *p, int n, uint8_t *resp)
 EXPORTA void fw_ip(int n) { meu_ip = (uint8_t)n; }
 EXPORTA void fw_radio(int ligado) { radio = ligado; }
 EXPORTA void fw_mudo(int sim) { mudo = sim; }
+EXPORTA int fw_tcp(void) { return tcp ? tcp_vez * 10 + tcp : 0; }
+EXPORTA void fw_tcp_modo(int recusar, int sem_dns) { tcp_recusar = recusar; dns_falha = sem_dns; }
+EXPORTA void fw_tcp_cair(void) { if (tcp) tcp = 7; }
+EXPORTA void fw_tcp_chegar(const uint8_t *d, int n)
+{
+    if (tcp != 4) return;
+    if (tcp_vem_n + (unsigned)n > sizeof tcp_vem) abort();
+    memcpy(tcp_vem + tcp_vem_n, d, (size_t)n); tcp_vem_n += (unsigned)n;
+}
+EXPORTA int fw_tcp_saiu(uint8_t *d) { int n = (int)tcp_vai_n; memcpy(d, tcp_vai, tcp_vai_n); tcp_vai_n = 0; return n; }
 /* Pacote da rede para este MSX; de: IP (4) e porta (2). */
 EXPORTA void fw_chegar(const uint8_t *de, const uint8_t *d, int n)
 {

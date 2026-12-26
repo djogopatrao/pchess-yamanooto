@@ -32,12 +32,13 @@ def limpar() -> None:
 
 
 class Jogador:
+    original = False    # irc.py: o PChess do MSXPi
     zero = None         # simular.py: quando o relógio deste começou
     def __init__(self, ip: bytes, semente: int, dos: bool = False):
         global _n
         _n += 1
         copia = _dir / f"jogador{os.getpid()}_{_n}.so"            # um arquivo por jogador: variáveis separadas
-        shutil.copy(compilar(dos), copia)
+        shutil.copy(_dir / "original.so" if self.original else compilar(dos), copia)
         self.l = C.CDLL(str(copia))
         copia.unlink()
         for f in ("fen", "lances", "nick", "partida", "linha"):

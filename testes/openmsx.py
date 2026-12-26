@@ -10,7 +10,9 @@ SM-X num cartucho; ela fala com o módulo WiFi simulado pelas portas 6 e 7. Os
 arquivos não vêm com o jogo. Uma só máquina, sem --bios: ensaia a falta da UNAPI. A BIOS é o ESP8266.rom de MSX-SM/WiFi, em
 github.com/ducasp/MSX-Development, e os do DOS estão em tools/build/DOS da MSXgl.
 
-Uso: python3 openmsx.py [--maquinas A,B:dos2] [--bios ESP8266.rom] [--dos PASTA] [--fotos PASTA]"""
+Com --internet, os dois em MSX-DOS jogam na sala pela internet, com o servidor IRC de irc.py.
+
+Uso: python3 openmsx.py [--internet] [--maquinas A,B:dos2] [--bios ESP8266.rom] [--dos PASTA] [--fotos PASTA]"""
 import argparse
 import ctypes
 import os
@@ -25,6 +27,7 @@ import time
 from pathlib import Path
 
 import base
+import irc
 
 OUT = base.AQUI.parent / "out"
 TCL = r'''
@@ -80,7 +83,7 @@ class Modulo:
             return
         self.pedido += bytes([v])
         p = self.pedido
-        if p[0] > 29:                   # os de uma letra, da partida: módulo que não responde
+        if p[0] > 29 and p[0] != 206:                 # os de uma letra, da partida: módulo que não responde
             self.pedido = b""
         elif len(p) >= 3 and len(p) == 3 + p[1] * 256 + p[2]:
             r = ctypes.create_string_buffer(600)
@@ -89,9 +92,13 @@ class Modulo:
             self.pedido, self.pedidos = b"", self.pedidos + 1
 
 
+class Modem(irc.Tcp, base.Jogador):
+    pass
+
+
 class Msx:
     def __init__(self, n, maquina, rede, pasta):
-        self.j = base.Jogador(bytes([10, 0, 0, n + 1]), n + 1)   # daqui só se usa o firmware
+        self.j = Modem(bytes([10, 0, 0, n + 1]), n + 1)   # daqui só se usa o firmware
         maquina, _, self.dos = maquina.partition(":")
         self.prog = "pchessu" if self.dos else "pchess"
         self.portas = Modulo(self.j.l) if self.dos else self.j.l
@@ -168,6 +175,12 @@ class Msx:
         self.tcl(f"keymatrixdown {linha} {bit}; after time 0.06 {{keymatrixup {linha} {bit}}}")
         time.sleep(0.25)
 
+    def sistema(self):
+        """Repete se a máquina estava com outro slot na página 3 naquele instante."""
+        while "65535" in (r := self.tcl(SISTEMA)):
+            time.sleep(0.05)
+        return r
+
     def status(self):
         return self.tcl(f"texto {simbolos(self.prog)['_status_text']} 48")
 
@@ -198,6 +211,22 @@ class Terceiro:
     def status(self):
         with self.rede.trava:
             return self.j.tela()
+
+
+class Servidor(irc.Internet):
+    """O IRC para os MSX emulados, em tempo real."""
+    def __init__(self, rede):
+        super().__init__(1)
+        self.j, self.ligado = [m.j for m in rede.m], [False] * len(rede.m)
+        threading.Thread(target=self.rodar, args=(rede,), daemon=True).start()
+
+    def rodar(self, rede):
+        antes = time.time()
+        while True:
+            time.sleep(0.01)
+            with rede.trava:
+                agora = time.time()
+                self.passo((agora - antes) * 1000); antes = agora
 
 
 class Rede:
@@ -240,7 +269,9 @@ def main():
     p.add_argument("--fotos", type=Path)
     p.add_argument("--bios", type=Path)
     p.add_argument("--dos", type=Path)
+    p.add_argument("--internet", action="store_true")
     a = p.parse_args()
+    sala, espera = ("3", "WAITING") if a.internet else ("2", "SEARCHING")
     global ARGS
     ARGS = a
     if ":" in a.maquinas and "," in a.maquinas and not a.bios:
@@ -279,18 +310,18 @@ def main():
                 ate(lambda: ">" in m.tcl("get_screen"), 20, f"saiu para o DOS ({m.dos})")
                 time.sleep(3)           # o DOS joga fora o que se digita antes de ele ficar pronto
                 m.tcl('type "dir\\r"')
-                ate(lambda: "28" in m.tcl("get_screen").split("PCHESSU")[-1], 30, "DIR"); time.sleep(3); foto(f"9_dos_{vez}")
-                conferir = m.tcl(SISTEMA)
+                ate(lambda: str((OUT / "PCHESSU.COM").stat().st_size) in m.tcl("get_screen").split("PCHESSU")[-1], 30, "DIR"); time.sleep(3); foto(f"9_dos_{vez}")
+                conferir = m.sistema()
                 ate(lambda: conferir == era, 1, f"memória do sistema: {era} e {conferir}")
                 if vez == 1:
                     m.tcl('type "pchessu\\r"'); ate(lambda: "LOCAL" in m.status() and "NETWORK" in m.status(), 60, "rodou de novo")
-                    m.digitar("2"); m.digitar("so\\r"); ate(lambda: ("SEARCHING" if a.bios else "NO TCP/IP UNAPI") in m.status(), 15, "sala de novo")
+                    m.digitar(sala); m.digitar("so\\r"); ate(lambda: (espera if a.bios else "NO TCP/IP UNAPI") in m.status(), 15, "sala de novo")
 
     try:
         for n, maq in enumerate(a.maquinas.split(",")):
             rede.m.append(Msx(n, maq, rede, pasta))
         ate(lambda: all("LOCAL" in m.status() for m in rede.m), 90, "os dois ligam")
-        antes.extend(m.tcl(SISTEMA) for m in rede.m)
+        antes.extend(m.sistema() for m in rede.m)
         if len(rede.m) == 1:            # sem adversário: só a falta da UNAPI, partida local e saída
             m, = rede.m
             m.digitar("2"); m.digitar("\\r"); ate(lambda: m.status() == "NO TCP/IP UNAPI FOUND", 10, "aviso de falta da UNAPI")
@@ -299,6 +330,7 @@ def main():
             print(f"ok    {a.maquinas} sem UNAPI: " + ", ".join(passos))
             return 0
         x, y = rede.m
+        servidor = Servidor(rede) if a.internet else None
         foto("1_inicio")
         # Partida local, com a rede parada
         x.digitar("1"); x.digitar("e2e4\\r", 1.5)
@@ -307,8 +339,8 @@ def main():
         for _ in range(4):
             x.digitar("\\x08", 0.15)
         # Sala: um com o nome padrão, o outro escrito
-        x.digitar("2"); x.digitar("\\r"); ate(lambda: "SEARCHING" in x.status(), 15, "procurando"); foto("2_procurando")
-        y.digitar("2"); y.digitar("msx\\r")
+        x.digitar(sala); x.digitar("\\r"); ate(lambda: espera in x.status(), 15, "procurando"); foto("2_procurando")
+        y.digitar(sala); y.digitar("msx\\r")
         ate(lambda: all(m.status().startswith("YOU ARE") for m in rede.m), 20, "partida em rede")
         foto("3_partida")
         def vez():
@@ -317,8 +349,9 @@ def main():
             m = vez(); o = y if m is x else x
             m.digitar(l + "\\r"); ate(lambda: "YOUR MOVE" in o.status() and x.tabuleiro() == y.tabuleiro(), 15, f"lance {l}")
         # Um terceiro na mesma sala: é avisado, e a partida segue
-        z = Terceiro(rede); rede.extra.append(z)
-        ate(lambda: "FULL" in z.status(), 20, "terceiro avisado")
+        if not servidor:
+            z = Terceiro(rede); rede.extra.append(z)
+            ate(lambda: "FULL" in z.status(), 20, "terceiro avisado")
         # Conversa
         m, o = x, y
         m.digitar("\\t", 1.5); m.digitar("oi, tudo bem?\\r", 1.5); foto("4_conversa"); m.digitar("\\x1b", 1.5)
@@ -331,13 +364,14 @@ def main():
         ate(lambda: "YOUR MOVE" in o.status() and x.tabuleiro() == y.tabuleiro(), 15, "lance com o menu aberto")
         # Mate do louco
         o.digitar("Qh4\\r"); ate(lambda: x.status() == y.status() == "BLACK WINS", 15, "mate"); foto("7_mate")
-        ate(lambda: "FULL" in z.status(), 1, "terceiro ainda avisado"); z.vivo = False; rede.extra.clear(); time.sleep(0.1)
+        if not servidor:
+            ate(lambda: "FULL" in z.status(), 1, "terceiro ainda avisado"); z.vivo = False; rede.extra.clear(); time.sleep(0.1)
         # Revanche na mesma sala e saída
-        x.digitar("2"); x.digitar("y"); x.digitar("\\r")
+        x.digitar(sala); x.digitar("y"); x.digitar("\\r")
         ate(lambda: all(m.status().startswith("YOU ARE") for m in rede.m), 20, "revanche")
         x.digitar("1"); x.digitar("y"); ate(lambda: "LEFT" in y.status(), 15, "o par saiu")
         sair_do_dos()
-        print(f"ok    {a.maquinas}: " + ", ".join(passos) + f"; {rede.n} pacotes")
+        print(f"ok    {a.maquinas}: " + ", ".join(passos) + (f"; {len(servidor.linhas)} linhas de IRC" if servidor else f"; {rede.n} pacotes"))
         return 0
     except AssertionError as e:
         foto("falha")

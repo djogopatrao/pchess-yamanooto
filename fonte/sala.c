@@ -8,6 +8,8 @@
  * com o primeiro que ouvir. Sobre isso, um canal que entrega tudo, em ordem:
  * uma mensagem no ar por vez, repetida até a confirmação.
  *
+ * Em MSX-DOS há também a sala pela internet, em irc.c, com as mesmas regras.
+ *
  * Datagrama: 'P' 'X' versão tipo, sessão de quem envia (2), sessão do par (2,
  * 0 = ainda não sei), número da mensagem, última recebida, conteúdo.
  */
@@ -75,6 +77,7 @@ static const char *fail;
 
 #define MODE_LOCAL 0
 #define MODE_SALA 1
+#define MODE_IRC 2
 static uint8_t link_mode;
 
 static char hist[8][10];
@@ -163,9 +166,15 @@ static void sala_status(const char *fim) {
     sala.mudou=1;
 }
 
+#ifdef MSXDOS
+static uint8_t irc_say(char destino,const char *text);
+#endif
 /* Põe uma mensagem na fila; à sala ('S') ou ao par ('P'). */
 static uint8_t say(char destino,const char *text) {
     char *f;
+#ifdef MSXDOS
+    if(link_mode==MODE_IRC) return irc_say(destino,text);
+#endif
     if(sala.net!=NET_LIGADA) { fail="NO OPPONENT YET"; return 0; }
     if(sala.fila_n==FILA_N) { fail="NETWORK BUSY - TRY AGAIN"; return 0; }
     f=sala.fila[sala.fila_n++];
@@ -209,15 +218,18 @@ static void turn_status(void) {
     sala.mudou=1;
 }
 
-/* O apelido menor convida e fica com as brancas. */
-static void room_pair(void) {
+/* Convida o par; quem convida fica com as brancas. */
+static void convidar(void) {
     uint8_t i;
-    if(!is_free() || strcmp(sala.nick,sala.peer)>=0) return;
     new_match();
     sala.side=1;
     for(i=0;i<16;i++) sala.match[i]="0123456789abcdef"[rnd()&15];
     sala.match[16]=0;
     if(say_match("OFFER")) sala.phase=PH_OFFERED;
+}
+/* O apelido menor convida. */
+static void room_pair(void) {
+    if(is_free() && strcmp(sala.nick,sala.peer)<0) convidar();
 }
 
 static uint8_t announce_room(void) {
@@ -270,14 +282,14 @@ static uint8_t is_hex16(const char *s) {
     return n==16;
 }
 
-static void chat_in(char *text) {
+static void chat_in(const char *quem,char *text,uint8_t particular) {
     char prefix[16];
     uint8_t i,before=chat_new;
     chat_clean(text);
     if(!*text) return;
-    for(i=0;i<12 && sala.peer[i];i++) prefix[i]=sala.peer[i];
+    for(i=0;i<12 && quem[i];i++) prefix[i]=quem[i];
     prefix[i++]=':'; prefix[i++]=' '; prefix[i]=0;
-    chat_add(prefix,text,sala.phase==PH_PLAYING);
+    chat_add(prefix,text,particular);
     i=(uint8_t)(chat_new-before);
     chat_unread=(uint16_t)chat_unread+i>255?255:chat_unread+i;
     sala.mudou=1;
@@ -327,10 +339,14 @@ static void peer_receive(char destino,char *text) {
     } else if(!strcmp(f[1],"MOVE") && n==7 && sala.phase==PH_PLAYING) {
         char digest[17],san[12],expect[6];
         if(!strcmp(copy,sala.last_move)) { ack_move(f[3],f[6]); return; }
-        if(sala.result || sala.has_pending || pos.white==sala.side) return;
+        if(sala.result || pos.white==sala.side) return;
         put_dec(expect,ply+1);
         position_digest(digest);
-        if(strcmp(f[3],expect) || strcmp(f[5],digest)) { sync_error("OUT OF SYNC"); return; }
+        if(strcmp(f[3],expect) || strcmp(f[5],digest)) {
+            if(!sala.has_pending) sync_error("OUT OF SYNC");
+            return;
+        }
+        sala.has_pending=0;     /* parte do meu lance: chegou, mesmo sem o ACK */
         n=(uint8_t)strlen(f[4]);
         if(n<4 || n>5 || !play_text(f[4],san,0)) { fail=0; sync_error("BAD MOVE RECEIVED"); return; }
         position_digest(digest);
@@ -470,6 +486,16 @@ static void perder_par(const char *motivo) {
     set_status(motivo);
 }
 
+static void novo_apelido(void) {
+    uint8_t i;
+    strcpy(sala.nick,"MSX");
+    for(i=3;i<7;i++) sala.nick[i]="0123456789ABCDEF"[rnd()&15];
+}
+
+#ifdef MSXDOS
+#include "irc.c"
+#endif
+
 /* O par ficou sabendo de mim: a ligação está pronta. */
 static void confirmar(void) {
     if(sala.net!=NET_OUVIU) return;
@@ -544,12 +570,15 @@ static void ouvir(uint8_t n) {
         if(nova) {
             char *t=(char *)rx+CABECALHO;
             rx[n]=0;
-            if(strncmp(t+1,"PCH1 ",5)) chat_in(t+1); else peer_receive(*t,t+1);
+            if(strncmp(t+1,"PCH1 ",5)) chat_in(sala.peer,t+1,sala.phase==PH_PLAYING); else peer_receive(*t,t+1);
         }
     }
 }
 
 static void net_close(void) {
+#ifdef MSXDOS
+    irc_fechar();
+#endif
     if(sala.net==NET_OFF) return;
     while(sala.aviso) avisar_cheia(rede_estado());
     /* Repete por 1 s: o par pode estar no meio de avisar_cheia(), sem ouvir. A
@@ -567,6 +596,9 @@ static void net_close(void) {
 /* Atende a rede; chamada o tempo todo, inclusive à espera de uma tecla. */
 static void net_poll(void) {
     uint8_t e,n,i,voltas=0; uint16_t t;
+#ifdef MSXDOS
+    if(link_mode==MODE_IRC) { irc_poll(); return; }
+#endif
     if(sala.net==NET_OFF) return;
     e=rede_estado();
     while((e&REDE_HA_BYTE) && voltas++<4) {
@@ -616,7 +648,8 @@ static void net_poll(void) {
     }
 }
 
-static void net_start(const char *room) {
+/* modo: MODE_SALA ou MODE_IRC. */
+static void net_start(const char *room,uint8_t modo) {
     uint8_t i;
     net_close();
     memset(&sala,0,sizeof(sala));
@@ -625,8 +658,12 @@ static void net_start(const char *room) {
     /* Dois MSX iguais, ligados juntos, sorteariam o mesmo: usa o relógio do Pico. */
     rede_comando(CMD_RELOGIO);
     for(i=0;i<4;i++) rnd_state=rnd_state*251+rede_ler();
-    strcpy(sala.nick,"MSX");
-    for(i=3;i<7;i++) sala.nick[i]="0123456789ABCDEF"[rnd()&15];
+    novo_apelido();
+#ifdef MSXDOS
+    if(modo==MODE_IRC) { irc_abrir(); return; }
+#else
+    (void)modo;
+#endif
     nova_sessao();
     if(!rede_abrir()) { fail=SEM_PORTA; sala.net=NET_OFF; return; }
     sala_status(" - SEARCHING");
@@ -652,7 +689,7 @@ static void build_packet(void) {
             (sala.phase==PH_PLAYING && !sala.has_pending && sala.draw_offer!=2)))
         s=pos.white?"WHITE CHECK":"BLACK CHECK";
     over=outcome || end;
-    if(link_mode==MODE_SALA) {
+    if(link_mode) {
         if(sala.phase==PH_ERROR || sala.phase==PH_LOBBY) s=sala.status;
         if(sala.calado) s="OPPONENT NOT RESPONDING";
         reply[242]=sala.phase==PH_PLAYING;
@@ -670,6 +707,7 @@ static void build_packet(void) {
 static uint8_t local_exchange(const char *cmd) {
     static char args[24];
     char *verb,*arg;
+    uint8_t modo,ligada;
     memset(reply,0,256);
     memcpy(reply,"PCH1",4);
     fail=0;
@@ -678,6 +716,11 @@ static uint8_t local_exchange(const char *cmd) {
     if(arg) *arg++=0; else arg="";
     net_poll();
     sala.mudou=0;
+    /* Só aqui: com modo em uso antes, o SDCC 4.6 troca BC e DE no strncpy() acima. */
+    modo=MODE_SALA; ligada=sala.net==NET_LIGADA;
+#ifdef MSXDOS
+    if(!strcmp(verb,"irc")) { verb="join"; modo=MODE_IRC; ligada=irc.net==I_PRONTO; }
+#endif
     if(!strcmp(verb,"new")) {
         net_close(); link_mode=MODE_LOCAL; board_reset();
     } else if(!strcmp(verb,"join")) {
@@ -687,12 +730,12 @@ static uint8_t local_exchange(const char *cmd) {
             if(!((*p>='A' && *p<='Z') || (*p>='0' && *p<='9'))) break;
         }
         if(!*arg || *p || p-arg>16) fail="ROOM: 1-16 LETTERS OR DIGITS";
-        else if(link_mode==MODE_SALA && sala.net==NET_LIGADA && !strcmp(sala.room,arg)) announce_room();
-        else { board_reset(); net_start(arg); link_mode=fail?MODE_LOCAL:MODE_SALA; }
+        else if(link_mode==modo && ligada && !strcmp(sala.room,arg)) announce_room();
+        else { board_reset(); net_start(arg,modo); link_mode=fail?MODE_LOCAL:modo; }
     } else if(!strcmp(verb,"poll")) {
     } else if(!strcmp(verb,"say")) {
         if(link_mode==MODE_LOCAL) fail="NO ONE TO CHAT WITH"; else chat_say((char *)cmd+11);
-    } else if(link_mode==MODE_SALA) {
+    } else if(link_mode) {
         if(!strcmp(verb,"move")) peer_move(arg);
         else if(!strcmp(verb,"draw")) peer_draw();
         else if(!strcmp(verb,"resign")) peer_resign();

@@ -30,11 +30,34 @@ static uint8_t reply[256], chat_unread;
 int fw_pedir(const uint8_t *p, int n, uint8_t *resp);
 #include "unapi.c"
 static uint8_t unapi_procurar(void) { return 1; }
+/* TCP e DNS, como a BIOS do SM-X. */
+static uint8_t unapi_tcp(uint8_t fn)
+{
+    uint8_t p[600] = { fn }, r[700];
+    int n = 1;
+    if (fn == U_DNS_S) { ur_bc = 0; return 0; }
+    if (fn == U_DNS_Q) { p[0] = 206; n = 1 + (int)strlen(tcp_servidor); memcpy(p + 4, tcp_servidor, (size_t)n - 1); }
+    else if (fn == U_TCP_OPEN) { n = 11; memcpy(p + 3, tcp_par, 11); }
+    else p[3] = (uint8_t)(ur_bc >> 8);
+    if (fn == U_TCP_SEND) { p[4] = (uint8_t)ur_bc; n = 2 + ur_hl; memcpy(p + 5, u_dados, ur_hl); }
+    if (fn == U_TCP_RCV) { p[4] = (uint8_t)ur_hl; p[5] = (uint8_t)(ur_hl >> 8); n = 3; }
+    p[1] = (uint8_t)(n >> 8); p[2] = (uint8_t)n;
+    gastar(1000);
+    if (!fw_pedir(p, n + 3, r)) { gastar(3000000); return E_SEM_RESPOSTA; }
+    if (r[1]) { ur_bc = 0; return r[1]; }
+    n = r[2] * 256 + r[3];
+    if (fn == U_DNS_Q) { ur_bc = 0x200; ur_hl = (uint16_t)(r[4] | r[5] << 8); ur_de = (uint16_t)(r[6] | r[7] << 8); }
+    if (fn == U_TCP_OPEN) ur_bc = (uint16_t)(r[4] << 8);
+    if (fn == U_TCP_STATE) ur_bc = (uint16_t)(r[5] << 8);
+    if (fn == U_TCP_RCV) { ur_bc = (uint16_t)(n ? n - 2 : 0); if (n) memcpy(u_dados, r + 6, (size_t)n - 2); }
+    return 0;
+}
 /* O que a BIOS do SM-X faz: manda o pedido ao módulo e espera. */
 static uint8_t unapi(uint8_t fn)
 {
     uint8_t p[300] = { fn, 0, 0, (uint8_t)(ur_bc >> 8) }, r[600];
     int n = 1;
+    if (fn == U_DNS_Q || fn == U_DNS_S || fn >= U_TCP_OPEN) return unapi_tcp(fn);
     if (fn == U_NET_STATE) n = 0;
     else if (fn == U_UDP_OPEN) { p[3] = (uint8_t)ur_hl; p[4] = (uint8_t)(ur_hl >> 8); p[5] = 0; n = 3; }
     else if (fn == U_UDP_RCV) { p[4] = (uint8_t)ur_de; p[5] = (uint8_t)(ur_de >> 8); n = 3; }
@@ -76,6 +99,7 @@ EXPORTA void jg_iniciar(uint32_t s) {
 EXPORTA void jg_recomecar(uint32_t s)
 {
 #ifdef MSXDOS
+    tcp_con = tcp_fase = 0; irc.net = 0;
     u_con = u_quer = u_wifi = u_preso = u_erro = 0; u_env_n = u_rec_n = u_rec_pos = 0;
 #endif
     memset(&sala, 0, sizeof sala); link_mode = MODE_LOCAL; semente = s; board_reset();
@@ -95,6 +119,9 @@ EXPORTA const uint8_t *jg_resposta(void) { return reply; }
 EXPORTA const char *jg_fen(void) { static char f[100]; make_fen(&pos, f); return f; }
 EXPORTA const char *jg_lances(void) { lances[0] = 0; generate(&pos, anotar); return lances; }
 EXPORTA int jg_net(void) { return sala.net; }
+#ifdef MSXDOS
+EXPORTA int jg_irc(void) { return irc.net; }
+#endif
 EXPORTA int jg_fase(void) { return sala.phase; }
 EXPORTA int jg_vez(void) { return sala.phase == PH_PLAYING && pos.white == sala.side && !sala.has_pending && !game_over_now(); }
 EXPORTA int jg_fim(void) { return rules_outcome() ? rules_outcome() : sala.result ? 3 + sala.result : 0; }
@@ -104,6 +131,7 @@ EXPORTA void jg_por_sessao(int n) { sala.sid = (uint16_t)n; }
 EXPORTA int jg_sessao(void) { return sala.sid; }
 EXPORTA const char *jg_partida(void) { return sala.match; }
 EXPORTA int jg_conversa(void) { return chat_rows; }
+EXPORTA void jg_limpar_conversa(void) { chat_rows = 0; }
 EXPORTA const char *jg_linha(int i) { return chat_log[i]; }
 static uint8_t mate_de, mate_para, mate_sim;
 static uint8_t ver_mate(uint8_t de, uint8_t para, char promo)

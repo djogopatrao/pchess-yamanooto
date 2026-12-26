@@ -22,6 +22,14 @@
 #define U_UDP_SEND  11
 #define U_UDP_RCV   12
 
+#define U_DNS_Q     6
+#define U_DNS_S     7
+#define U_TCP_OPEN  13
+#define U_TCP_CLOSE 14
+#define U_TCP_STATE 16
+#define U_TCP_SEND  17
+#define U_TCP_RCV   18
+
 #define E_SEM_DADOS     3
 #define E_SEM_CONEXAO   9       /* todas em uso */
 #define E_PORTA_EM_USO  10
@@ -276,4 +284,88 @@ void rede_comando(uint8_t v) {
     } else if(v==6) {                   /* desconectar */
         fechar(); u_rec_pos=u_rec_n=0; u_env_n=0;
     }
+}
+
+/* ------------------------------------------- uma conexão TCP, para irc.c */
+/* No SM-X, achar o nome e conectar prendem o MSX até o módulo responder. Em outras
+ * UNAPI, tcp_estado() acompanha. O que a UNAPI lê ou escreve fica nas variáveis: o
+ * código pode estar na página 1, trocada durante a chamada. */
+
+#define TCP_FALHOU 0
+#define TCP_NOME   1
+#define TCP_ABRINDO 2
+#define TCP_ABERTA 3
+
+static uint8_t tcp_fase,tcp_con,tcp_mudo;
+static uint8_t tcp_par[13];             /* bloco de TCP_OPEN: IP, porta, porta local, espera, opções */
+static char tcp_servidor[32];
+#ifndef __SDCC
+static void *u_dados;                   /* no PC, um endereço não cabe em ur_de */
+#endif
+
+static void tcp_conectar(void) {
+    tcp_par[0]=(uint8_t)ur_hl; tcp_par[1]=(uint8_t)(ur_hl>>8);
+    tcp_par[2]=(uint8_t)ur_de; tcp_par[3]=(uint8_t)(ur_de>>8);
+    tcp_par[6]=tcp_par[7]=0xFF;         /* porta local qualquer; o resto é 0 */
+#ifdef __SDCC
+    ur_hl=(uint16_t)tcp_par;
+#endif
+    tcp_fase=unapi(U_TCP_OPEN)?TCP_FALHOU:TCP_ABRINDO;
+    tcp_con=(uint8_t)(ur_bc>>8);
+}
+
+static void tcp_abrir(const char *servidor,uint16_t porta) {
+    ur_bc=0; unapi(U_TCP_CLOSE);        /* as que um reset do MSX deixou abertas */
+    strcpy(tcp_servidor,servidor);
+    tcp_par[4]=(uint8_t)porta; tcp_par[5]=(uint8_t)(porta>>8);
+    tcp_mudo=0; ur_bc=0;
+#ifdef __SDCC
+    ur_hl=(uint16_t)tcp_servidor;
+#endif
+    if(unapi(U_DNS_Q)) tcp_fase=TCP_FALHOU;
+    else if(ur_bc>>8) tcp_conectar();
+    else tcp_fase=TCP_NOME;
+}
+
+static uint8_t tcp_estado(void) {
+    uint8_t e;
+    if(tcp_fase==TCP_NOME) {
+        ur_bc=0; e=unapi(U_DNS_S);
+        if(e || !(ur_bc>>8)) tcp_fase=TCP_FALHOU;
+        else if((ur_bc>>8)==2) tcp_conectar();
+    } else if(tcp_fase) {
+        ur_bc=(uint16_t)tcp_con<<8; ur_hl=0;
+        e=unapi(U_TCP_STATE);
+        if(e==E_SEM_RESPOSTA && ++tcp_mudo<3) return tcp_fase;
+        tcp_mudo=0;
+        if(!e && (ur_bc>>8)==4) tcp_fase=TCP_ABERTA;
+        else if(e || tcp_fase==TCP_ABERTA || (ur_bc>>8)>4) tcp_fase=TCP_FALHOU;
+    }
+    return tcp_fase;
+}
+
+/* Um erro aqui aparece em tcp_estado(). */
+static uint16_t tcp_ler(uint8_t *para,uint16_t n) {
+    ur_bc=(uint16_t)tcp_con<<8; ur_hl=n;
+#ifdef __SDCC
+    ur_de=(uint16_t)para;
+#else
+    u_dados=para;
+#endif
+    return unapi(U_TCP_RCV)?0:ur_bc;
+}
+
+static void tcp_escrever(char *de,uint16_t n) {
+    ur_bc=((uint16_t)tcp_con<<8)|1; ur_hl=n;
+#ifdef __SDCC
+    ur_de=(uint16_t)de;
+#else
+    u_dados=de;
+#endif
+    unapi(U_TCP_SEND);
+}
+
+static void tcp_fechar(void) {
+    if(tcp_con) { ur_bc=(uint16_t)tcp_con<<8; unapi(U_TCP_CLOSE); }
+    tcp_con=0; tcp_fase=TCP_FALHOU;
 }
