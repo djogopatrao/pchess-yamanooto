@@ -4,13 +4,19 @@ import shutil
 from pathlib import Path
 
 AQUI = Path(__file__).resolve().parent
-YAMA = "2350/software/yamanooto"
+SOFTWARE = "2350/software"
+PASTAS = ("yamanooto-rede/pico", "yamanooto/pico/yamanooto")     # a segunda, até 27/12/2026
 
 
 def firmware() -> Path | None:
-    """A pasta yamanooto do firmware: na variável PICOVERSE ou numa pasta vizinha a esta."""
+    """A pasta do código do firmware: na variável PICOVERSE ou numa pasta vizinha a esta."""
     pastas = [Path(os.environ["PICOVERSE"])] if "PICOVERSE" in os.environ else sorted(AQUI.parent.iterdir())
-    return next((p / YAMA for p in pastas if (p / YAMA / "pico/yamanooto/rede.h").exists()), None)
+    return next((p / SOFTWARE / f for f in PASTAS for p in pastas if (p / SOFTWARE / f / "rede.h").exists()), None)
+
+
+def bios(fw: Path) -> Path:
+    """A BIOS do FM-PAC, no mesmo repositório do firmware."""
+    return next(p for p in fw.parents if p.name == "software") / "yamanooto/fmpac/FMPCCMFC.BIN"
 
 
 def exigir_firmware() -> Path:

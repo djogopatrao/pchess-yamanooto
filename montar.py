@@ -93,12 +93,12 @@ def main() -> None:
     if not yama:
         print("sem out/yamanooto-pchess.uf2: falta o código do firmware (ver README.md)")
         return
-    fw = (a.firmware or yama / "pico/yamanooto/dist/yamanooto.bin").read_bytes()
+    fw = (a.firmware or yama / "dist/yamanooto.bin").read_bytes()
     if b"yamanooto-rede" not in fw:
         raise SystemExit("este firmware não tem rede: use o yamanooto-rede")
     if b"PRIVMSG " not in fw:
         raise SystemExit("este firmware não tem a sala pela internet: use o yamanooto-rede 1.2 ou mais novo")
-    (out / "yamanooto-pchess.uf2").write_bytes(uf2(fw, rom, (yama / "fmpac/FMPCCMFC.BIN").read_bytes()))
+    (out / "yamanooto-pchess.uf2").write_bytes(uf2(fw, rom, caminhos.bios(yama).read_bytes()))
     print("pronto: out/yamanooto-pchess.uf2")
 
 

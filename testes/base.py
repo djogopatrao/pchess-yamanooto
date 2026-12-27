@@ -12,7 +12,7 @@ import caminhos  # noqa: E402
 
 AQUI = Path(__file__).resolve().parent
 JOGO = AQUI.parent / "fonte"
-FW = caminhos.exigir_firmware() / "pico/yamanooto"
+FW = caminhos.exigir_firmware()
 _dir = Path(tempfile.mkdtemp(prefix="pchess_"))
 _n = 0
 
