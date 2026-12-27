@@ -99,10 +99,14 @@ EXPORTA void jg_iniciar(uint32_t s) {
 EXPORTA void jg_recomecar(uint32_t s)
 {
 #ifdef MSXDOS
-    tcp_con = tcp_fase = 0; irc.net = 0;
+    tcp_con = tcp_fase = 0;
     u_con = u_quer = u_wifi = u_preso = u_erro = 0; u_env_n = u_rec_n = u_rec_pos = 0;
 #endif
+    irc.net = irc.caido = 0;
     memset(&sala, 0, sizeof sala); link_mode = MODE_LOCAL; semente = s; board_reset();
+#ifndef MSXDOS
+    rede_comando(CMD_DESCONECTAR); rede_livre();        /* como main() */
+#endif
 }
 EXPORTA void jg_passo(uint32_t n)
 {
@@ -119,9 +123,7 @@ EXPORTA const uint8_t *jg_resposta(void) { return reply; }
 EXPORTA const char *jg_fen(void) { static char f[100]; make_fen(&pos, f); return f; }
 EXPORTA const char *jg_lances(void) { lances[0] = 0; generate(&pos, anotar); return lances; }
 EXPORTA int jg_net(void) { return sala.net; }
-#ifdef MSXDOS
 EXPORTA int jg_irc(void) { return irc.net; }
-#endif
 EXPORTA int jg_fase(void) { return sala.phase; }
 EXPORTA int jg_vez(void) { return sala.phase == PH_PLAYING && pos.white == sala.side && !sala.has_pending && !game_over_now(); }
 EXPORTA int jg_fim(void) { return rules_outcome() ? rules_outcome() : sala.result ? 3 + sala.result : 0; }

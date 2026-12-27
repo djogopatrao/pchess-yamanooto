@@ -7,7 +7,7 @@
  * local pelas portas do cartucho (sala.c) em vez de MSXPi.
  *
  * Com MSXDOS definido vira um programa de MSX-DOS que joga na mesma rede pela
- * UNAPI TCP/IP (unapi.c, inicio_dos.s), e pela internet com o do MSXPi (irc.c).
+ * UNAPI TCP/IP (unapi.c, inicio_dos.s). Pela internet, joga com o do MSXPi (irc.c).
  */
 
 #include <stdint.h>
@@ -178,11 +178,7 @@ static uint8_t white_turn = 1;
 static uint8_t move_count = 0;
 static char moves[8][8];
 static uint8_t reply[256];
-#ifdef MSXDOS
 static char status[48]="1 LOCAL - 2 NETWORK - 3 INTERNET ROOM";
-#else
-static char status[48]="1 LOCAL GAME - 2 NETWORK ROOM";
-#endif
 static char entry[24];
 /* room_entry: 1 = nome da sala na rede local, 2 = na internet. */
 /* "pchess say " plus up to 100 characters of chat. */
@@ -375,9 +371,7 @@ static void draw_panel(void) {
     }
     text_at(206,113,"1 LOCAL");
     text_at(206,121,"2 ROOM");
-#ifdef MSXDOS
     text_at(206,129,"3 INTNET");
-#endif
     text_at(206,165,room_entry?"ROOM":"MOVE");
     text_at(206,174,entry_len>8?entry+entry_len-8:entry);
     if(chat_unread) {
@@ -473,9 +467,9 @@ static void credits(void) {
     credits_line(98,"DESIGN: RCC (ARCHITECT)");
     credits_line(110,"PROGRAMMING: CLAUDE (INTERN)");
 #ifdef MSXDOS
-    credits_line(126,"TCP/IP UNAPI PORT V0.2");
+    credits_line(126,"TCP/IP UNAPI PORT V0.3");
 #else
-    credits_line(126,"YAMANOOTO WIFI PORT V0.1");
+    credits_line(126,"YAMANOOTO WIFI PORT V0.3");
 #endif
     while(!tecla());
 }
@@ -549,11 +543,6 @@ static uint8_t menu(void) {
     return quit;
 }
 
-#ifdef MSXDOS
-#define ULTIMA '3'
-#else
-#define ULTIMA '2'
-#endif
 /* Keys 1 to 3 while online would drop the game in progress, so they need a Y
  * to go ahead. */
 static uint8_t confirm_leave(void) {
@@ -658,6 +647,9 @@ void main(void) {
     /* inicio.s zera as variáveis; aqui, só o que começa com outro valor. */
     gen_to=255;
     board_reset();
+#ifndef MSXDOS
+    rede_comando(CMD_DESCONECTAR); rede_livre();        /* o Pico não reinicia com o MSX: sai da sala de antes */
+#endif
     memset(painted,255,sizeof(painted));
     memset(markers,255,sizeof(markers));
     tela5();
@@ -708,9 +700,7 @@ void main(void) {
         else if(key==13 && (entry_len || room_entry)) {
             if(!entry_len) strcpy(entry,"MSX");
             strcpy(command,room_entry?"pchess join ":"pchess move ");
-#ifdef MSXDOS
             if(room_entry==2) strcpy(command,"pchess irc ");
-#endif
             strcat(command,entry);
 #ifdef MSXDOS
             /* Se o rádio estava desligado, a UNAPI prende o MSX por até 10 s. */
@@ -725,7 +715,7 @@ void main(void) {
                 room_entry=0; entry_len=0; entry[0]=0; online=link_mode;
             }
         }
-        else if(!entry_len && !room_entry && online && key>='1' && key<=ULTIMA &&
+        else if(!entry_len && !room_entry && online && key>='1' && key<='3' &&
                 !confirm_leave()) {}
         else if(!entry_len && !room_entry && key=='1') {
             online=0; selected_x=255;
@@ -734,11 +724,9 @@ void main(void) {
         else if(!entry_len && !room_entry && key=='2') {
             room_entry=1; strcpy(status,"ROOM NAME (RETURN: MSX)");
         }
-#ifdef MSXDOS
         else if(!entry_len && !room_entry && key=='3') {
             room_entry=2; strcpy(status,"INTERNET ROOM NAME (RETURN: MSX)");
         }
-#endif
         else if(key==0x1e && cursor_y) cursor_y--;
         else if (key == 0x1f && cursor_y < 7) cursor_y++;
         else if (key == 0x1d && cursor_x) cursor_x--;

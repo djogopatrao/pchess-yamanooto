@@ -10,7 +10,7 @@ SM-X num cartucho; ela fala com o módulo WiFi simulado pelas portas 6 e 7. Os
 arquivos não vêm com o jogo. Uma só máquina, sem --bios: ensaia a falta da UNAPI. A BIOS é o ESP8266.rom de MSX-SM/WiFi, em
 github.com/ducasp/MSX-Development, e os do DOS estão em tools/build/DOS da MSXgl.
 
-Com --internet, os dois em MSX-DOS jogam na sala pela internet, com o servidor IRC de irc.py.
+Com --internet, jogam na sala pela internet, com o servidor IRC de irc.py.
 
 Uso: python3 openmsx.py [--internet] [--maquinas A,B:dos2] [--bios ESP8266.rom] [--dos PASTA] [--fotos PASTA]"""
 import argparse
@@ -271,7 +271,7 @@ def main():
     p.add_argument("--dos", type=Path)
     p.add_argument("--internet", action="store_true")
     a = p.parse_args()
-    sala, espera = ("3", "WAITING") if a.internet else ("2", "SEARCHING")
+    sala, espera = ("3", " - WAITING") if a.internet else ("2", "SEARCHING")
     global ARGS
     ARGS = a
     if ":" in a.maquinas and "," in a.maquinas and not a.bios:
@@ -348,6 +348,17 @@ def main():
         for l in "f2f3", "e7e5":
             m = vez(); o = y if m is x else x
             m.digitar(l + "\\r"); ate(lambda: "YOUR MOVE" in o.status() and x.tabuleiro() == y.tabuleiro(), 15, f"lance {l}")
+        # A conexão de um cartucho cai: dá para jogar assim mesmo, e a partida continua
+        cartuchos = [m for m in rede.m if not m.dos] if servidor else []
+        if cartuchos:
+            brancas = vez(); pretas = y if brancas is x else x
+            for i, (q, o, l) in enumerate(((brancas, pretas, "a2a3"), (pretas, brancas, "a7a6"))):
+                c = cartuchos[i % len(cartuchos)]
+                with rede.trava:
+                    servidor.cair(c.j)
+                ate(lambda: c.status() == "CONNECTION LOST - RETRYING", 15, "queda"); foto(f"3_queda_{i}")
+                q.digitar(l + "\\r")
+                ate(lambda: "YOUR MOVE" in o.status() and x.tabuleiro() == y.tabuleiro(), 40, "volta, com o lance da queda")
         # Um terceiro na mesma sala: é avisado, e a partida segue
         if not servidor:
             z = Terceiro(rede); rede.extra.append(z)

@@ -2,7 +2,7 @@
 """Compila o PChess: ROM de 32 KB, com o UF2 do firmware yamanooto-rede, e programa de MSX-DOS.
 
 Uso: python3 montar.py [--sdcc PASTA] [--firmware yamanooto.bin]
-Gera out/pchess.rom, out/pchess.uf2 e out/PCHESSU.COM. Exige o SDCC 4.6.
+Gera out/pchess.rom, out/yamanooto-pchess.uf2 e out/PCHESSU.COM. Exige o SDCC 4.6.
 """
 import argparse
 import struct
@@ -91,13 +91,15 @@ def main() -> None:
     print("prontos: out/pchess.rom e out/PCHESSU.COM")
     yama = caminhos.firmware()
     if not yama:
-        print("sem out/pchess.uf2: falta o código do firmware (ver README.md)")
+        print("sem out/yamanooto-pchess.uf2: falta o código do firmware (ver README.md)")
         return
     fw = (a.firmware or yama / "pico/yamanooto/dist/yamanooto.bin").read_bytes()
     if b"yamanooto-rede" not in fw:
         raise SystemExit("este firmware não tem rede: use o yamanooto-rede")
-    (out / "pchess.uf2").write_bytes(uf2(fw, rom, (yama / "fmpac/FMPCCMFC.BIN").read_bytes()))
-    print("pronto: out/pchess.uf2")
+    if b"PRIVMSG " not in fw:
+        raise SystemExit("este firmware não tem a sala pela internet: use o yamanooto-rede 1.2 ou mais novo")
+    (out / "yamanooto-pchess.uf2").write_bytes(uf2(fw, rom, (yama / "fmpac/FMPCCMFC.BIN").read_bytes()))
+    print("pronto: out/yamanooto-pchess.uf2")
 
 
 if __name__ == "__main__":

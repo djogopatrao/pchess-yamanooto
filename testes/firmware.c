@@ -17,7 +17,7 @@ static int wifi = 5, aberta, radio = 1, mudo, direto;   /* direto: atende a UNAP
 static uint16_t porta_local;
 static uint8_t meu_ip;
 /* Uma conexão TCP: 0 fechada, 4 aberta, 7 o outro lado fechou; tcp_vez conta as abertas. */
-static int tcp, tcp_recusar, dns_falha, tcp_vez;
+static int tcp, tcp_recusar, dns_falha, tcp_vez, tcp_modo;    /* tcp_modo: porta e opções da última */
 static uint8_t tcp_vem[16384], tcp_vai[16384];
 static unsigned tcp_vem_n, tcp_vai_n;
 typedef struct { uint8_t ip_porta[6]; uint16_t porta_local; uint8_t d[256]; uint16_t n; uint32_t t; } pacote_t;
@@ -57,9 +57,9 @@ static void enviar(const uint8_t *p, uint32_t n)
         responder(f, 0, r, 5);
         return;
     }
-    if (f == 206)
+    if (f == 206 || f == 6)              /* da BIOS do SM-X; do firmware */
     {
-        if (tam < 2 || p[0]) abort();
+        if (tam < 2 || (f == 206 && p[0])) abort();
         radio = 1;
         if (dns_falha || wifi != 5) { responder(f, 8, 0, 0); return; }
         responder(f, 0, (const uint8_t[4]){ 10, 0, 0, 250 }, 4);
@@ -67,10 +67,12 @@ static void enviar(const uint8_t *p, uint32_t n)
     }
     if (f == 13)
     {
-        if (tam != 11 || p[10] || (p[6] & p[7]) != 0xFF || p[0] != 10 || p[3] != 250) abort();
+        if ((p[10] ? tam < 13 || p[tam - 1] : tam != 11) || (p[6] & p[7]) != 0xFF || p[0] != 10 || p[3] != 250) abort();
         if (wifi != 5) { responder(f, 2, 0, 0); return; }
         if (tcp) { responder(f, 9, 0, 0); return; }     /* um lugar só: acusa conexão esquecida */
-        if (tcp_recusar) { r[0] = 0; responder(f, 11, r, 1); return; }
+        tcp_modo = (p[4] + p[5] * 256) * 100 + p[10];
+        if (p[10]) tx_fim += 1800000;                   /* calado enquanto negocia o SSL */
+        if (tcp_recusar) { r[0] = (uint8_t)(tcp_recusar > 1 ? tcp_recusar : 0); responder(f, 11, r, 1); return; }
         tcp = 4; tcp_vem_n = tcp_vai_n = 0; ++tcp_vez;
         r[0] = 2; responder(f, 0, r, 1);
         return;
@@ -173,6 +175,7 @@ EXPORTA void fw_ip(int n) { meu_ip = (uint8_t)n; }
 EXPORTA void fw_radio(int ligado) { radio = ligado; }
 EXPORTA void fw_mudo(int sim) { mudo = sim; }
 EXPORTA int fw_tcp(void) { return tcp ? tcp_vez * 10 + tcp : 0; }
+EXPORTA int fw_tcp_opcoes(void) { return tcp_modo; }
 EXPORTA void fw_tcp_modo(int recusar, int sem_dns) { tcp_recusar = recusar; dns_falha = sem_dns; }
 EXPORTA void fw_tcp_cair(void) { if (tcp) tcp = 7; }
 EXPORTA void fw_tcp_chegar(const uint8_t *d, int n)

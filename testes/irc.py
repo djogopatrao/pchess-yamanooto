@@ -41,11 +41,19 @@ class Tcp:
 
 
 class Nosso(Tcp, base.Jogador):
+    """O PCHESSU.COM."""
+    dos = True
+
     def __init__(self, i, semente):
-        super().__init__(bytes([10, 0, 0, i + 1]), semente, True)
+        super().__init__(bytes([10, 0, 0, i + 1]), semente, self.dos)
 
     def entrar(self, sala):
         return self.cmd("pchess irc " + sala)
+
+
+class Rom(Nosso):
+    """A ROM: o IRC é do código do firmware, com SSL."""
+    dos = False
 
 
 class OriginalC(Nosso):
@@ -339,7 +347,7 @@ def duelo(semente, ta, tb, maximo):
     if not a.fim():
         x, y = (a, b) if a.vez() else (b, a)
         conferir(x.cmd("pchess draw"), "empate"); 
-        r.ate(lambda: "OFFERS DRAW" in y.tela() or "CHECK" in y.tela() and not type(y) is Nosso, 10, "oferta"); r.espera(1); y.cmd("pchess draw")
+        r.ate(lambda: "OFFERS DRAW" in y.tela() or "CHECK" in y.tela() and type(y) not in (Nosso, Rom), 10, "oferta"); r.espera(1); y.cmd("pchess draw")
         r.ate(lambda: a.fim() == b.fim() == 4, 10, "empate combinado")
     velha = a.partida(); s.entrar("msx"); r.ate(lambda: a.partida() == b.partida() != velha, 20, "revanche"); par(r, a, b)
     jogar(r, a, b, 6)
@@ -350,28 +358,28 @@ def duelo(semente, ta, tb, maximo):
     return f"{n} lances e revanche"
 
 
-def junto(semente):
+def junto(semente, ta, tb):
     """Os dois entram no mesmo instante."""
-    r = Internet(semente, Nosso, Nosso); a, b = r.j
-    a.entrar("X1"); b.entrar("x1"); par(r, a, b, 15); jogar(r, a, b, 4)
+    r = Internet(semente, ta, tb); a, b = r.j
+    a.entrar("X1"); b.entrar("x1"); par(r, a, b, 25); jogar(r, a, b, 4)
     return "entrada simultânea"
 
 
-def terceiro(semente, tc):
+def terceiro(semente, ta, tb, tc):
     """O terceiro é avisado, não atrapalha, e entra quando um sai."""
-    r = Internet(semente, Nosso, Nosso, tc); a, b, c = r.j
+    r = Internet(semente, ta, tb, tc); a, b, c = r.j
     a.entrar("eu"); b.entrar("eu"); par(r, a, b); jogar(r, a, b, 4)
-    c.entrar("eu"); r.ate(lambda: ("FULL" if tc is Nosso else "BUSY") in c.tela(), 20, "aviso de sala cheia")
+    c.entrar("eu"); r.ate(lambda: ("FULL" if tc in (Nosso, Rom) else "BUSY") in c.tela(), 20, "aviso de sala cheia")
     c.cmd("pchess say oi, posso jogar"); r.ate(lambda: all(any("POSSO" in f for f in falas(j)) for j in (a, b)), 10, "conversa do canal")
     jogar(r, a, b, 6)
     a.cmd("pchess new local"); r.ate(lambda: "LEFT" in b.tela() or b.fase() == 3 and b.partida() == c.partida(), 20, "saída")
     par(r, b, c); jogar(r, b, c, 6)
-    conferir(not a.l.fw_tcp(), "conexão ficou aberta")
+    r.espera(1); conferir(not a.l.fw_tcp(), "conexão ficou aberta")
     return "avisado, conversou e entrou"
 
 
-def tres(semente):
-    r = Internet(semente, Nosso, Nosso, Nosso)
+def tres(semente, *tipos):
+    r = Internet(semente, *tipos)
     for j in r.j:
         j.entrar("tres"); r.espera(r.s.uniform(0, .2))
     r.ate(lambda: sum(j.fase() == 3 for j in r.j) == 2, 60, "dois dos três")
@@ -379,14 +387,14 @@ def tres(semente):
     return "três ao mesmo tempo"
 
 
-def perdidas(semente):
+def perdidas(semente, ta, tb):
     """O servidor engole lances e ACKs: a repetição resolve."""
-    r = Internet(semente, Nosso, Nosso); a, b = r.j; a.entrar("eu"); b.entrar("eu"); par(r, a, b)
+    r = Internet(semente, ta, tb); a, b = r.j; a.entrar("eu"); b.entrar("eu"); par(r, a, b)
     r.perder = lambda c, o, x: x[:9] in ("PCH1 MOVE", "PCH1 ACK ") and r.s.random() < .3
     jogar(r, a, b, 25, False); r.perder = lambda c, o, x: False
     r.espera(20)
     # Convite sem resposta: tenta outra vez
-    r = Internet(semente, Nosso, Nosso); a, b = r.j
+    r = Internet(semente, ta, tb); a, b = r.j
     n = [0]
     def um(c, o, x):
         n[0] += "ACCEPT" in x
@@ -416,9 +424,84 @@ def quedas(semente):
     return "queda, sumiço, servidor mudo e espera longa"
 
 
-def volta(semente):
+def quedas_rom(semente, tb):
+    """O Pico volta sozinho, com o mesmo apelido, e a partida continua."""
+    r = Internet(semente, Rom, tb); a, b = r.j; a.entrar("eu"); r.espera(r.s.uniform(0, 20)); b.entrar("eu"); par(r, a, b); jogar(r, a, b, 5)
+    fora, volta_ = (lambda j: j.tela() == "CONNECTION LOST - RETRYING"), (lambda j: j.irc() == 3)
+    partida, nick = a.partida(), a.nick()
+    def mesma(oque):
+        conferir(a.partida() == b.partida() == partida and a.nick() == nick, "não é a mesma partida: " + oque)
+    # Cai na vez dele ou na do outro; quem está na vez joga antes de voltar
+    for _ in range(3):
+        r.cair(a); r.ate(lambda: fora(a), 15, "queda"); r.ate(lambda: "NOT RESPONDING" in b.tela(), 15, "aviso no outro")
+        x, y = (a, b) if a.vez() else (b, a)
+        conferir(x.cmd("pchess move " + x.lances().split()[0]), "lance sem conexão: " + x.status()); fen = x.fen()
+        conferir(not a.cmd("pchess say oi") and not a.cmd("pchess resign"), "falou sem conexão")
+        r.ate(lambda: volta_(a), 60, "voltar"); r.ate(lambda: y.fen() == fen and y.vez() and "NOT RESP" not in a.tela() + b.tela(), 40, "lance da queda")
+        mesma("queda"); jogar(r, a, b, 3)
+    # O servidor segura o apelido antigo por um tempo
+    r.ocupados = {nick}; r.cair(a); r.ate(lambda: fora(a), 15, "queda"); r.espera(35); conferir(not volta_(a), "entrou com outro apelido"); r.ocupados = set()
+    r.ate(lambda: volta_(a), 60, "voltar com o apelido"); r.ate(lambda: a.vez() or b.vez(), 40, "vez"); mesma("apelido preso"); jogar(r, a, b, 3)
+    if tb is Rom:
+        r.cair(a); r.cair(b); r.ate(lambda: fora(a) and fora(b), 15, "queda dos dois"); r.ate(lambda: volta_(a) and volta_(b), 60, "voltarem"); r.espera(3)
+        r.ate(lambda: "NOT RESP" not in a.tela() + b.tela(), 40, "os dois se ouvirem"); mesma("os dois"); jogar(r, a, b, 3)
+    # Sem WiFi por 40 s, e um servidor que se cala sem fechar
+    r.cair(a); a.l.fw_wifi(0); r.espera(40); conferir(fora(a), "sem WiFi: " + a.tela()); a.l.fw_wifi(1)
+    r.ate(lambda: volta_(a), 90, "WiFi voltar"); r.ate(lambda: "NOT RESP" not in a.tela() + b.tela(), 40, "ouvirem"); jogar(r, a, b, 3)
+    r.con[a].muda = True; r.ate(lambda: fora(a), 200, "servidor calado"); r.ate(lambda: volta_(a), 60, "voltar"); r.ate(lambda: a.vez() or b.vez(), 40, "vez"); jogar(r, a, b, 3); mesma("calado")
+    # O outro desiste, ou aceita o empate, enquanto este está fora
+    if semente % 2 or a.fim():
+        if not a.fim():
+            r.cair(a); r.ate(lambda: fora(a), 15, "queda"); b.cmd("pchess resign"); r.ate(lambda: a.fim() == b.fim() > 0, 60, "desistência durante a queda")
+    else:
+        if not a.vez():
+            b.cmd("pchess move " + b.lances().split()[0]); r.ate(lambda: a.vez() or a.fim(), 20, "vez")
+        if not a.fim():
+            conferir(a.cmd("pchess draw"), "empate"); r.ate(lambda: "OFFERS DRAW" in b.tela(), 10, "oferta"); r.cair(a); b.cmd("pchess draw")
+            r.ate(lambda: a.fim() == b.fim() == 4, 60, "empate durante a queda")
+    fim = a.tela(); r.espera(5)
+    # Queda depois do fim: o resultado fica, e a revanche só quando alguém pedir
+    r.cair(a); r.ate(lambda: a.irc() != 3, 15, "queda"); conferir(a.tela() == fim, "resultado sumiu: " + a.tela()); r.ate(lambda: volta_(a), 60, "voltar"); r.espera(10)
+    conferir(a.partida() == b.partida() == partida and a.tela() == fim, "recomeçou sozinho: " + a.tela())
+    a.entrar("eu"); r.ate(lambda: a.partida() == b.partida() != partida, 20, "revanche"); par(r, a, b); jogar(r, a, b, 4)
+    # O outro vai embora durante a queda: o servidor diz que ele não existe
+    if not a.fim():
+        r.cair(a); r.ate(lambda: fora(a), 15, "queda"); b.cmd("pchess new local"); r.ate(lambda: volta_(a), 60, "voltar"); r.ate(lambda: a.tela() == "OPPONENT NOT RESPONDING", 10, "par foi embora")
+    # Queda sozinho na sala, e no meio do convite
+    r = Internet(semente, Rom, tb); a, b = r.j; a.entrar("eu"); r.ate(lambda: a.tela() == "ROOM EU - WAITING", 20, "espera"); r.cair(a)
+    r.ate(lambda: a.tela() == "CONNECTION LOST - RETRYING", 15, "queda na espera"); r.ate(lambda: a.tela() == "ROOM EU - WAITING", 60, "voltar à espera")
+    b.entrar("eu"); r.ate(lambda: a.fase() in (1, 2) or a.fase() == 3, 30, "convite"); r.cair(a); par(r, a, b, 120); jogar(r, a, b, 4)
+    return "partida seguiu depois das quedas"
+
+
+def erros_rom(semente):
+    r = Internet(semente, Rom, Rom); a, b = r.j
+    def nova(j):            # a mesma sala não recomeça se já está pronta
+        j.cmd("pchess new local"); j.entrar("eu")
+    a.l.fw_tcp_modo(0, 1); a.entrar("eu"); r.ate(lambda: a.tela() == "NO CONNECTION TO IRC SERVER - RETRYING", 8, "sem DNS")
+    a.l.fw_tcp_modo(1, 0); r.espera(20); conferir(a.tela().startswith("NO CONN"), "recusada: " + a.tela())
+    a.l.fw_tcp_modo(19, 0); nova(a); r.ate(lambda: a.tela() == "SSL ERROR - RETRYING", 10, "erro de SSL")
+    a.l.fw_tcp_modo(0, 0); r.ate(lambda: a.tela() == "ROOM EU - WAITING", 60, "entrar depois dos erros")
+    conferir(a.l.fw_tcp_opcoes() == 669712, f"SSL com certificado conferido: {a.l.fw_tcp_opcoes()}")
+    a.l.fw_tcp_modo(11, 0); nova(a); r.ate(lambda: a.tela() == "BAD SERVER CERTIFICATE", 10, "certificado"); r.espera(70); conferir(a.tela() == "BAD SERVER CERTIFICATE" and not a.l.fw_tcp(), "insistiu")
+    a.l.fw_tcp_modo(0, 0); r.mudo = True; nova(a); r.ate(lambda: a.tela() == "IRC SERVER NOT ANSWERING - RETRYING", 80, "servidor mudo"); r.mudo = False
+    r.erro_join = 477; nova(a); r.ate(lambda: "ACCOUNT" in a.tela(), 20, "477")
+    r.erro_join = 473; nova(a); r.ate(lambda: a.tela() == "IRC ERROR 473", 20, "473"); r.erro_join = None
+    r.ocupados = {"*"}; nova(a); r.ate(lambda: a.irc() == 3, 20, "apelido em uso"); conferir(r.achar(a.nick()), "apelido errado: " + a.nick())
+    a.l.fw_wifi(0); r.cair(a); a.cmd("pchess new local"); r.espera(4); a.entrar("eu"); r.ate(lambda: a.tela() == "WAITING FOR WIFI", 10, "sem WiFi"); a.l.fw_wifi(1); r.ate(lambda: a.irc() == 3, 60, "WiFi voltar")
+    # Reiniciado na sala: o Pico continuava nela, com o apelido antigo
+    b.entrar("eu"); par(r, a, b); a.recomecar(5); r.ate(lambda: b.fase() != 3, 10, "saída ao reiniciar"); r.espera(1); conferir(not a.l.fw_tcp(), "não saiu ao reiniciar")
+    a.entrar("eu"); par(r, a, b); jogar(r, a, b, 4)
+    # Da internet para a rede local e de volta
+    a.cmd("pchess join eu"); r.espera(3); conferir(not a.l.fw_tcp() and a.l.fw_porta(), "não trocou de rede"); conferir("SEARCHING" in a.tela(), "rede local: " + a.tela())
+    a.entrar("eu"); r.espera(1); conferir(not a.l.fw_porta(), "porta ficou aberta"); par(r, a, b); jogar(r, a, b, 4)
+    a.entrar("nome-ruim"); conferir("LETTERS" in a.status(), "nome aceito: " + a.status())
+    return "DNS, recusa, SSL, certificado, silêncio, 477, 473, apelido, WiFi, reinício e troca de rede"
+
+
+def volta(semente, ta):
     """O servidor do MSXPi perde a conexão e volta com o mesmo apelido: a partida segue."""
-    r = Internet(semente, Nosso, OriginalPy); a, b = r.j; a.entrar("eu"); b.entrar("eu"); par(r, a, b); jogar(r, a, b, 6)
+    r = Internet(semente, ta, OriginalPy); a, b = r.j; a.entrar("eu"); b.entrar("eu"); par(r, a, b); jogar(r, a, b, 6)
     r.cair(b); b.pronto = False; b.vez_tcp = 0
     r.ate(lambda: "NOT RESPONDING" in a.tela(), 15, "aviso")
     lance = a.vez() and a.cmd("pchess move " + a.lances().split()[0])
@@ -448,9 +531,9 @@ def erros(semente):
     return "DNS, recusa, silêncio, 477, 473, apelido em uso, reinício e troca de rede"
 
 
-def lixo(semente):
+def lixo(semente, ta, tb):
     """Linhas sem sentido e gente de fora, sem atrapalhar a partida."""
-    r = Internet(semente, Nosso, Nosso); a, b = r.j; a.entrar("eu"); r.espera(5)
+    r = Internet(semente, ta, tb); a, b = r.j; a.entrar("eu"); r.espera(5)
     def sujar(n):
         for _ in range(n):
             c = r.con[r.s.choice(r.j)]
@@ -500,13 +583,16 @@ def main():
     p = argparse.ArgumentParser(); p.add_argument("--sementes", type=int, default=6); p.add_argument("--msxpi", type=Path)
     p.add_argument("--so", help="só este ensaio"); a = p.parse_args(); n = a.sementes
     MSXPI = a.msxpi and a.msxpi.resolve()
-    base.compilar(True)
-    t = [("duelo", (s, Nosso, Nosso, 300 if s < 2 else 60)) for s in range(n)]
-    t += [(c, (s,)) for s in range(n) for c in ("junto", "tres", "perdidas", "quedas", "erros", "lixo")] + [("terceiro", (s, Nosso)) for s in range(n)]
+    base.compilar(True); base.compilar(False)
+    pares = (Nosso, Nosso), (Rom, Rom), (Rom, Nosso)
+    t = [("duelo", (s, *q, 300 if s < 2 else 60)) for s in range(n) for q in pares]
+    t += [(c, (s, *q)) for s in range(n) for q in pares for c in ("junto", "perdidas", "lixo")]
+    t += [(c, (s, *q, x)) for s in range(n) for q, x in zip(pares, (Nosso, Rom, Rom)) for c in ("tres", "terceiro")]
+    t += [(c, (s,)) for s in range(n) for c in ("quedas", "erros", "erros_rom")] + [("quedas_rom", (s, x)) for s in range(n) for x in (Rom, Nosso)]
     if MSXPI:
         compilar_msxpi()
-        t += [("duelo", (s, Nosso, o, 300 if s < 2 else 60)) for s in range(n) for o in (OriginalC, OriginalPy)]
-        t += [("terceiro", (s, o)) for s in range(n) for o in (OriginalC, OriginalPy)] + [("volta", (s,)) for s in range(n)]
+        t += [("duelo", (s, x, o, 300 if s < 2 else 60)) for s in range(n) for x in (Nosso, Rom) for o in (OriginalC, OriginalPy)]
+        t += [("terceiro", (s, x, x, o)) for s in range(n) for x in (Nosso, Rom) for o in (OriginalC, OriginalPy)] + [("volta", (s, x)) for s in range(n) for x in (Nosso, Rom)]
     t = [(*x, MSXPI) for x in t if a.so in (None, x[0])]
     with ProcessPoolExecutor(6, get_context("fork")) as ex:
         res = list(ex.map(rodar, t))

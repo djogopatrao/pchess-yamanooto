@@ -8,7 +8,7 @@
  * com o primeiro que ouvir. Sobre isso, um canal que entrega tudo, em ordem:
  * uma mensagem no ar por vez, repetida até a confirmação.
  *
- * Em MSX-DOS há também a sala pela internet, em irc.c, com as mesmas regras.
+ * A sala pela internet fica em irc.c, com as mesmas regras.
  *
  * Datagrama: 'P' 'X' versão tipo, sessão de quem envia (2), sessão do par (2,
  * 0 = ainda não sei), número da mensagem, última recebida, conteúdo.
@@ -166,15 +166,11 @@ static void sala_status(const char *fim) {
     sala.mudou=1;
 }
 
-#ifdef MSXDOS
 static uint8_t irc_say(char destino,const char *text);
-#endif
 /* Põe uma mensagem na fila; à sala ('S') ou ao par ('P'). */
 static uint8_t say(char destino,const char *text) {
     char *f;
-#ifdef MSXDOS
     if(link_mode==MODE_IRC) return irc_say(destino,text);
-#endif
     if(sala.net!=NET_LIGADA) { fail="NO OPPONENT YET"; return 0; }
     if(sala.fila_n==FILA_N) { fail="NETWORK BUSY - TRY AGAIN"; return 0; }
     f=sala.fila[sala.fila_n++];
@@ -492,9 +488,7 @@ static void novo_apelido(void) {
     for(i=3;i<7;i++) sala.nick[i]="0123456789ABCDEF"[rnd()&15];
 }
 
-#ifdef MSXDOS
 #include "irc.c"
-#endif
 
 /* O par ficou sabendo de mim: a ligação está pronta. */
 static void confirmar(void) {
@@ -576,9 +570,7 @@ static void ouvir(uint8_t n) {
 }
 
 static void net_close(void) {
-#ifdef MSXDOS
     irc_fechar();
-#endif
     if(sala.net==NET_OFF) return;
     while(sala.aviso) avisar_cheia(rede_estado());
     /* Repete por 1 s: o par pode estar no meio de avisar_cheia(), sem ouvir. A
@@ -596,9 +588,7 @@ static void net_close(void) {
 /* Atende a rede; chamada o tempo todo, inclusive à espera de uma tecla. */
 static void net_poll(void) {
     uint8_t e,n,i,voltas=0; uint16_t t;
-#ifdef MSXDOS
     if(link_mode==MODE_IRC) { irc_poll(); return; }
-#endif
     if(sala.net==NET_OFF) return;
     e=rede_estado();
     while((e&REDE_HA_BYTE) && voltas++<4) {
@@ -659,11 +649,7 @@ static void net_start(const char *room,uint8_t modo) {
     rede_comando(CMD_RELOGIO);
     for(i=0;i<4;i++) rnd_state=rnd_state*251+rede_ler();
     novo_apelido();
-#ifdef MSXDOS
     if(modo==MODE_IRC) { irc_abrir(); return; }
-#else
-    (void)modo;
-#endif
     nova_sessao();
     if(!rede_abrir()) { fail=SEM_PORTA; sala.net=NET_OFF; return; }
     sala_status(" - SEARCHING");
@@ -692,6 +678,7 @@ static void build_packet(void) {
     if(link_mode) {
         if(sala.phase==PH_ERROR || sala.phase==PH_LOBBY) s=sala.status;
         if(sala.calado) s="OPPONENT NOT RESPONDING";
+        if(irc.caido && sala.phase==PH_PLAYING && !over) s="CONNECTION LOST - RETRYING";
         reply[242]=sala.phase==PH_PLAYING;
         reply[6]=!sala.side;
         strncpy((char *)reply+243,sala.peer,12);
@@ -718,9 +705,7 @@ static uint8_t local_exchange(const char *cmd) {
     sala.mudou=0;
     /* Só aqui: com modo em uso antes, o SDCC 4.6 troca BC e DE no strncpy() acima. */
     modo=MODE_SALA; ligada=sala.net==NET_LIGADA;
-#ifdef MSXDOS
     if(!strcmp(verb,"irc")) { verb="join"; modo=MODE_IRC; ligada=irc.net==I_PRONTO; }
-#endif
     if(!strcmp(verb,"new")) {
         net_close(); link_mode=MODE_LOCAL; board_reset();
     } else if(!strcmp(verb,"join")) {

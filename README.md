@@ -1,15 +1,14 @@
 # PChess em rede para MSX2
 
-Xadrez para dois MSX2 (ou melhor) na mesma rede local, ou para dois jogadores no mesmo MSX. A versão de
-MSX-DOS também joga pela internet, inclusive contra o PChess original do MSXPi. São duas
-versões do mesmo jogo, que jogam uma contra a outra:
+Xadrez para dois MSX2 (ou melhor) pela internet, na mesma rede local ou no mesmo MSX. Pela internet, joga também
+contra o PChess original do MSXPi. São duas versões do mesmo jogo, que jogam uma contra a outra:
 
 | Versão | Onde roda | Rede |
 |---|---|---|
-| `pchess.uf2` | cartucho PicoVerse 2350 | firmware `yamanooto-rede` e o módulo WiFi do cartucho |
+| `yamanooto-pchess.uf2` | cartucho PicoVerse 2350 | firmware `yamanooto-rede` e o módulo WiFi do cartucho |
 | `PCHESSU.COM` | MSX-DOS 1 ou 2 | UNAPI TCP/IP; feito para o WiFi do SM-X |
 
-*English: a two-player LAN chess game (the MSX-DOS version also plays over the internet, through IRC) for MSX2, based on Ronivon Costa's PChess for MSXPi. It runs as a
+*English: a two-player chess game over the internet (through IRC) or a LAN for MSX2, based on Ronivon Costa's PChess for MSXPi. It runs as a
 PicoVerse 2350 cartridge image or as an MSX-DOS program over TCP/IP UNAPI. The game itself is in English.*
 
 ## Créditos
@@ -22,7 +21,7 @@ são do MSXPi.
 O que mudou em relação ao original:
 
 - ROM de 32 KB para o cartucho, além do programa de MSX-DOS;
-- salas na rede local por UDP, sem servidor; pela internet, só em MSX-DOS, com as salas de IRC do original;
+- salas na rede local por UDP, sem servidor; pela internet, as salas de IRC do original;
 - rotinas próprias de BIOS e VDP no lugar da biblioteca Fusion-C;
 - sem o adversário do servidor (Stockfish) e sem o saguão público do IRC (`#msxpi`).
 
@@ -38,7 +37,7 @@ Também depende do trabalho de:
 
 ### 1. Baixar
 
-Os arquivos prontos estão em [Releases](https://github.com/djogopatrao/pchess-yamanooto/releases): `pchess.uf2`
+Os arquivos prontos estão em [Releases](https://github.com/djogopatrao/pchess-yamanooto/releases): `yamanooto-pchess.uf2`
 para o cartucho, `pchess.rom` (só a ROM), `PCHESSU.COM` para MSX-DOS e um zip com tudo.
 
 <details><summary>Ou compilar</summary>
@@ -57,7 +56,7 @@ Os resultados ficam em `out/`. Só para a ROM e o `PCHESSU.COM`, o código do fi
 
 </details>
 
-A ROM sozinha só joga em rede num cartucho com o firmware `yamanooto-rede`; em outro, serve para a partida local.
+A ROM sozinha só joga em rede num cartucho com o firmware `yamanooto-rede` (pela internet, da 1.2 em diante); em outro, serve para a partida local.
 
 ### 2a. No cartucho PicoVerse 2350
 
@@ -67,7 +66,7 @@ Precisa do módulo WiFi (ESP-01) no cartucho.
    senha ficam guardadas no módulo; este jogo não as pede. Ver a
    [documentação do WiFi](https://github.com/cristianoag/msx-picoverse-public/blob/main/docs/msx-picoverse-2350-wifi.md).
 2. Com o cartucho **fora do MSX**, segure BOOTSEL e ligue o cabo USB ao computador.
-3. Copie `pchess.uf2` para a unidade que aparecer. Isso **substitui o firmware** que está no cartucho; para
+3. Copie `yamanooto-pchess.uf2` para a unidade que aparecer. Isso **substitui o firmware** que está no cartucho; para
    voltar, grave de novo o anterior.
 4. Ponha o cartucho no MSX desligado e ligue.
 
@@ -82,7 +81,7 @@ Outras UNAPI TCP/IP com UDP devem servir, mas não foram ensaiadas.
 
 1. Nos dois MSX, tecle **2** e Return. Eles entram na sala `MSX`, se acham em alguns segundos e a partida
    começa. Para usar outra sala, digite o mesmo nome nos dois.
-2. Pela internet, só no `PCHESSU.COM`: tecle **3** e o nome da sala, igual nos dois. Entrar leva uns 12
+2. Pela internet: tecle **3** e o nome da sala, igual nos dois. Entrar leva uns 15
    segundos. Escolha um nome que ninguém mais usaria: qualquer um com o mesmo nome entra.
 3. Setas ou joystick movem o cursor; espaço ou botão escolhe a peça e o destino. Também dá para
    digitar: `e2e4`, `Nf3`, `O-O`, `a7a8n`.
@@ -91,7 +90,7 @@ Outras UNAPI TCP/IP com UDP devem servir, mas não foram ensaiadas.
 |---|---|
 | **1** | partida local, dois jogadores no mesmo MSX |
 | **2** | sala na rede local; depois de uma partida, revanche |
-| **3** | sala pela internet (MSX-DOS); depois de uma partida, revanche |
+| **3** | sala pela internet; depois de uma partida, revanche |
 | **TAB** | conversa |
 | **ESC** | empate, desistência, virar o tabuleiro; em MSX-DOS, sair |
 
@@ -100,9 +99,13 @@ Outras UNAPI TCP/IP com UDP devem servir, mas não foram ensaiadas.
 | Na tela | O que é |
 |---|---|
 | `WAITING FOR WIFI` | o módulo não está na rede: confira a configuração do WiFi |
-| `CONNECTING...` | o rádio do SM-X está ligando: até 10 s. Pela internet, também a entrada no servidor: até 60 s |
+| `CONNECTING...` | entrando no servidor da internet, até 60 s; no SM-X, também o rádio ligando, até 10 s |
 | `NO CONNECTION TO IRC SERVER` | sem internet, ou o servidor `irc.libera.chat` está fora do ar |
-| `CONNECTION LOST` | a internet caiu: a partida acaba. Entre na sala de novo |
+| `CONNECTION LOST - RETRYING` | a internet caiu. O cartucho volta sozinho, e a partida continua |
+| `CONNECTION LOST` | o mesmo em MSX-DOS, onde a partida acaba. Entre na sala de novo |
+| `SSL ERROR - RETRYING` | a conexão cifrada falhou; se insistir, atualize o firmware do módulo WiFi |
+| `BAD SERVER CERTIFICATE` | quem respondeu não é o servidor certo; o cartucho não entra |
+| `CARTRIDGE FIRMWARE HAS NO INTERNET` | o firmware `yamanooto-rede` é anterior à 1.2: grave o `yamanooto-pchess.uf2` |
 | `SERVER REQUIRES AN IRC ACCOUNT` | o servidor às vezes exige conta registrada, que o jogo não tem: tente mais tarde |
 | `SEARCHING` | ninguém na sala: confira se o nome é igual e se os dois estão na mesma rede. Alguns roteadores isolam os aparelhos WiFi uns dos outros ("isolamento de AP") |
 | `IS FULL - WAITING` | a sala já tem dois; você entra quando um sair |
@@ -131,16 +134,24 @@ Por isso o aviso pode levar uns 10 s.
 
 ## Internet (`fonte/irc.c`)
 
-Só em MSX-DOS; no cartucho, falta TCP no firmware. Usa o [protocolo de salas do
+Usa o [protocolo de salas do
 MSXPi](https://github.com/costarc/MSXPi/blob/main/documents/PCHESS-IRC.md): o canal `#pchess-<sala>` em
-`irc.libera.chat`, porta 6667. No canal passam só os avisos de quem entra e a conversa de antes da partida; o resto vai
+`irc.libera.chat`. No canal passam só os avisos de quem entra e a conversa de antes da partida; o resto vai
 em mensagem particular ao par. O lance é repetido até o `ACK`.
 
-Joga contra o PChess do MSXPi: o outro usa `ROOM` com a ligação TCP/IP, ou com o servidor MSXPi e
-`PCHESSROOMS=irc`. Quando a conexão dele cai, o servidor MSXPi volta à partida; este jogo e o original em UNAPI, não.
+As regras estão em `irc.c`; a conexão muda com a versão:
 
-A conexão **não é cifrada**: o servidor e quem estiver no caminho podem ler os lances e a conversa, e
-outros usuários do IRC podem ver o endereço de internet de quem joga.
+| | Cartucho (`irc_cartucho.c`) | MSX-DOS (`irc_tcp.c`) |
+|---|---|---|
+| Quem fala IRC | o Pico, no firmware | o MSX |
+| Conexão | SSL, porta 6697, com o certificado conferido | **sem cifra**, porta 6667 |
+| Se cair | volta sozinho, com o mesmo apelido; a partida continua | a partida acaba |
+
+Joga contra o PChess do MSXPi: o outro usa `ROOM` com a ligação TCP/IP, ou com o servidor MSXPi e
+`PCHESSROOMS=irc`. O servidor MSXPi também volta à partida depois de uma queda; o original em UNAPI, não.
+
+O SSL protege só o trecho até o servidor: ele vê os lances e a conversa, e outros usuários do IRC podem ver o
+endereço de internet de quem joga.
 
 ## MSX-DOS (`fonte/unapi.c`)
 
@@ -158,8 +169,8 @@ uso a BIOS do SM-X reserva 30 bytes abaixo de `HIMEM`, onde fica o MSX-DOS 1; o 
   SM-X. A BIOS e os arquivos do MSX-DOS não vêm aqui; o começo do arquivo diz onde achar.
 - `adversario_teste.py`: o adversário do PC, por UDP de verdade.
 
-Em aparelhos reais, um MSX com o cartucho e um SM-X já se acharam e começaram uma partida na rede local, e o
-`PCHESSU.COM` jogou pela internet contra o PC.
+Em aparelhos reais, um MSX com o cartucho e um SM-X já se acharam e começaram uma partida na rede local, e a ROM e o
+`PCHESSU.COM` jogaram pela internet contra o PC.
 
 ## Saves de outros jogos
 
@@ -170,7 +181,7 @@ o PChess e mais um jogo, os saves do outro ficam; um terceiro jogo toma o lugar 
 
 O jogo é MIT, como o original (`LICENSE`): vale para o código, a ROM e o `PCHESSU.COM`.
 
-O `pchess.uf2` leva também, sob os termos dos donos:
+O `yamanooto-pchess.uf2` leva também, sob os termos dos donos:
 
 - o firmware `yamanooto-rede`, modificado a partir do PicoVerse de cristianoag, licença
   [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/): sem uso comercial. O código está no ramo
