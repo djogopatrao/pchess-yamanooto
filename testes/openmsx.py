@@ -302,7 +302,7 @@ def main():
                 continue
             for vez in 1, 2:
                 m.digitar("\\x1b", 1)
-                for _ in range(5):
+                for _ in range(6):
                     m.digitar("\\x1f", 0.2)
                 foto(f"8_menu_dos_{vez}"); m.digitar("\\r", 1)
                 if m.status().startswith("LEAVE"):
@@ -338,6 +338,9 @@ def main():
         x.digitar("e2e4\\r"); ate(lambda: x.status() == "ILLEGAL MOVE", 5, "lance impossível recusado")
         for _ in range(4):
             x.digitar("\\x08", 0.15)
+        x.digitar("\\x1b", 0.8); foto("1_menu"); x.digitar("\\r"); ate(lambda: x.status().startswith("START A NEW"), 5, "jogo novo pede confirmação")
+        x.digitar("n"); ate(lambda: x.tabuleiro()[36] == "P", 5, "jogo novo recusado")
+        x.digitar("\\x1b", 0.8); x.digitar("\\r"); x.digitar("y"); ate(lambda: x.status() == "WHITE TURN" and x.tabuleiro()[36] == ".", 10, "jogo novo local")
         # Sala: um com o nome padrão, o outro escrito
         x.digitar(sala); x.digitar("\\r"); ate(lambda: espera in x.status(), 15, "procurando"); foto("2_procurando")
         y.digitar(sala); y.digitar("msx\\r")
@@ -373,13 +376,18 @@ def main():
         m = vez(); o = y if m is x else x
         o.digitar("\\x1b", 0.8); foto("6_menu"); m.digitar("g2g4\\r", 1.5); o.digitar("\\x1b", 0.8)
         ate(lambda: "YOUR MOVE" in o.status() and x.tabuleiro() == y.tabuleiro(), 15, "lance com o menu aberto")
+        o.digitar("\\x1b", 0.8); antes_ = o.tabuleiro(); o.digitar("\\r"); ate(lambda: o.status().startswith("FINISH OR RESIGN") and o.tabuleiro() == antes_, 5, "jogo novo negado no meio da partida")
         # Mate do louco
         o.digitar("Qh4\\r"); ate(lambda: x.status() == y.status() == "BLACK WINS", 15, "mate"); foto("7_mate")
         if not servidor:
             ate(lambda: "FULL" in z.status(), 1, "terceiro ainda avisado"); z.vivo = False; rede.extra.clear(); time.sleep(0.1)
         # Revanche na mesma sala e saída
+        x.digitar("\\x1b", 0.8); x.digitar("\\r")
+        ate(lambda: all(m.status().startswith("YOU ARE") for m in rede.m), 20, "revanche pelo menu"); foto("8_revanche")
+        y.digitar("\\x1b", 0.8); y.digitar("\\x1f"); y.digitar("\\x1f"); y.digitar("\\r"); y.digitar("y")
+        ate(lambda: all("RESIGNED" in m.status() for m in rede.m), 20, "desistência pelo menu")
         x.digitar(sala); x.digitar("y"); x.digitar("\\r")
-        ate(lambda: all(m.status().startswith("YOU ARE") for m in rede.m), 20, "revanche")
+        ate(lambda: all(m.status().startswith("YOU ARE") for m in rede.m), 20, "revanche pela tecla")
         x.digitar("1"); x.digitar("y"); ate(lambda: "LEFT" in y.status(), 15, "o par saiu")
         sair_do_dos()
         print(f"ok    {a.maquinas}: " + ", ".join(passos) + (f"; {len(servidor.linhas)} linhas de IRC" if servidor else f"; {rede.n} pacotes"))

@@ -372,7 +372,7 @@ static void draw_panel(void) {
     text_at(206,113,"1 LOCAL");
     text_at(206,121,"2 ROOM");
     text_at(206,129,"3 INTNET");
-    text_at(206,165,room_entry?"ROOM":"MOVE");
+    text_at(206,165,room_entry?"ROOM":game_over?"ESC: NEW":"MOVE");
     text_at(206,174,entry_len>8?entry+entry_len-8:entry);
     if(chat_unread) {
         char note[8]="CHAT ";
@@ -467,14 +467,14 @@ static void credits(void) {
     credits_line(98,"DESIGN: RCC (ARCHITECT)");
     credits_line(110,"PROGRAMMING: CLAUDE (INTERN)");
 #ifdef MSXDOS
-    credits_line(126,"TCP/IP UNAPI PORT V0.3");
+    credits_line(126,"TCP/IP UNAPI PORT V0.4");
 #else
-    credits_line(126,"YAMANOOTO WIFI PORT V0.3");
+    credits_line(126,"YAMANOOTO WIFI PORT V0.4");
 #endif
     while(!tecla());
 }
 
-/* ESC pop-up: offer (or accept) a draw and resign, each after a Y/N, rotate
+/* ESC pop-up: new game or rematch, offer (or accept) a draw and resign, each after a Y/N, rotate
  * the board, chat (also the TAB key; menu() returns 2 and main() opens it)
  * and credits. ESC resumes the game. */
 #define MENU_X 44
@@ -489,14 +489,22 @@ static void popup_close(void) {
     memset(markers,255,sizeof(markers));
 }
 #ifdef MSXDOS
-static const char * const menu_rows[]={"OFFER DRAW","RESIGN","ROTATE BOARD","CHAT","CREDITS","EXIT TO DOS"};
+static const char * const menu_rows[]={"NEW GAME","OFFER DRAW","RESIGN","ROTATE BOARD","CHAT","CREDITS","EXIT TO DOS"};
+#define MENU_ROWS 7
+#define MENU_H 93
+#else
+static const char * const menu_rows[]={"NEW GAME","OFFER DRAW","RESIGN","ROTATE BOARD","CHAT","CREDITS"};
 #define MENU_ROWS 6
 #define MENU_H 84
-#else
-static const char * const menu_rows[]={"OFFER DRAW","RESIGN","ROTATE BOARD","CHAT","CREDITS"};
-#define MENU_ROWS 5
-#define MENU_H 75
 #endif
+/* Partida local nova ou, na sala, revanche. */
+static void novo_jogo(void) {
+    entry_len=0; entry[0]=0; selected_x=255;
+    if(!online) {exchange("pchess new local"); return;}
+    strcpy(command,link_mode==MODE_IRC?"pchess irc ":"pchess join ");
+    strcat(command,sala.room);
+    if(!exchange(command)) online=link_mode;
+}
 static uint8_t menu(void) {
     uint8_t key,row=0,i,quit=0;
     char line[20];
@@ -522,19 +530,26 @@ static uint8_t menu(void) {
         if(key==0x1e && row) row--;
         else if(key==0x1f && row<MENU_ROWS-1) row++;
         else if(key==13 || key==' ') {
-            if(row<2) {
-                strcpy(status,!row?"OFFER DRAW? Y/N":"RESIGN? Y/N");
+            /* Na sala, jogo novo é revanche: só depois do fim. */
+            if(!row && online && matched && !game_over) {
+                strcpy(status,"FINISH OR RESIGN THIS GAME FIRST"); break;
+            }
+            if(!row && (online || game_over || !move_count)) {novo_jogo(); break;}
+            if(row<3) {
+                strcpy(status,!row?"START A NEW GAME? Y/N":row==1?"OFFER DRAW? Y/N":"RESIGN? Y/N");
                 text_at(8,205,status);
                 do key=tecla(); while(!key);
-                if(key=='y' || key=='Y')
-                    exchange(!row?"pchess draw":"pchess resign");
+                if(key=='y' || key=='Y') {
+                    if(!row) novo_jogo();
+                    else exchange(row==1?"pchess draw":"pchess resign");
+                }
                 else strcpy(status,"GAME GOES ON");
                 break;
             }
-            if(row==2) {user_rotate^=1; set_flip(); break;}
-            if(row==3) {quit=2; break;}
+            if(row==3) {user_rotate^=1; set_flip(); break;}
+            if(row==4) {quit=2; break;}
 #ifdef MSXDOS
-            if(row==5) {quit=1; break;}
+            if(row==6) {quit=1; break;}
 #endif
             credits(); break;
         }

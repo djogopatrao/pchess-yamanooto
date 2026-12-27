@@ -92,7 +92,7 @@ Outras UNAPI TCP/IP com UDP devem servir, mas não foram ensaiadas.
 | **2** | sala na rede local; depois de uma partida, revanche |
 | **3** | sala pela internet; depois de uma partida, revanche |
 | **TAB** | conversa |
-| **ESC** | empate, desistência, virar o tabuleiro; em MSX-DOS, sair |
+| **ESC** | menu: jogo novo (na sala, revanche, depois do fim), empate, desistência, virar o tabuleiro; em MSX-DOS, sair |
 
 ### Se não funcionar
 
@@ -110,7 +110,7 @@ Outras UNAPI TCP/IP com UDP devem servir, mas não foram ensaiadas.
 | `SEARCHING` | ninguém na sala: confira se o nome é igual e se os dois estão na mesma rede. Alguns roteadores isolam os aparelhos WiFi uns dos outros ("isolamento de AP") |
 | `IS FULL - WAITING` | a sala já tem dois; você entra quando um sair |
 | `OPPONENT NOT RESPONDING` | o outro sumiu; a partida continua se ele voltar à rede. Quem desliga o MSX perde a partida |
-| `NO NETWORK CARTRIDGE` | o cartucho não está com o firmware `yamanooto-rede` |
+| `NO NETWORK CARTRIDGE` | a ROM não achou o firmware `yamanooto-rede`: só há partida local. Ela não usa UNAPI; no SM-X, rode o `PCHESSU.COM` |
 | `NO TCP/IP UNAPI FOUND` | não há UNAPI TCP/IP instalada no MSX |
 
 Para testar com um MSX só, o PC pode ser o adversário. Precisa do `gcc` e do código do firmware ao lado:
